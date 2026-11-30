@@ -727,7 +727,8 @@ function lanUrl() { try { const ifs = require('os').networkInterfaces(); for (co
 const LAN = { url: lanUrl(), qr: '' }; try { if (LAN.url) LAN.qr = qrDataUrl(LAN.url); } catch (e) {}
 const qrCache = {}; const qrFor = u => { try { return qrCache[u] || (qrCache[u] = qrDataUrl(u)); } catch (e) { return ''; } };
 const withCode = u => u + (u.includes('?') ? '&' : '?') + 'c=' + encodeURIComponent(S().code);
-const joinInfo = () => { const pub = SITE_URL || TUN.url || LAN.url; if (!pub) return { url: '', qr: '', kind: 'none' }; return { url: pub, qr: qrFor(withCode(pub)), kind: SITE_URL ? 'site' : TUN.url ? 'tunnel' : 'lan' }; };
+let lanAt = 0; // WiFi сольсон бол хаяг шинэчлэгдэнэ (5 сек тутам шалгана)
+const joinInfo = () => { if (!SITE_URL && now() - lanAt > 5000) { lanAt = now(); const lu = lanUrl(); if (lu && lu !== LAN.url) { LAN.url = lu; LAN.qr = qrFor(lu); } } const pub = SITE_URL || TUN.url || LAN.url; if (!pub) return { url: '', qr: '', kind: 'none' }; return { url: pub, qr: qrFor(withCode(pub)), kind: SITE_URL ? 'site' : TUN.url ? 'tunnel' : 'lan' }; };
 function banner() {
   const pub = SITE_URL || TUN.url;
   console.log('\n🫁 biologybyamra — ' + S().className + ' бодит цагийн сорилт\n');
@@ -750,8 +751,23 @@ function tunnel(cmds) {
 }
 process.on('SIGINT', () => { save(true); process.exit(0); }); process.on('SIGTERM', () => { save(true); process.exit(0); });
 process.on('uncaughtException', e => console.error('Алдаа:', e)); process.on('unhandledRejection', e => console.error('Алдаа:', e));
+// Компьютер дээр (offline/LAN горим) ажиллаж байхад: интернэт байвал онлайн сайтаас нэрсийн жагсаалтыг татаж хадгална.
+// Дараа нь интернэтгүй үед ч хадгалсан жагсаалт ажиллана. ONLINE_SITE=0 гэвэл унтраана.
+const ONLINE_SITE = process.env.ONLINE_SITE === undefined ? 'https://biologybyamra.onrender.com' : process.env.ONLINE_SITE;
+async function pullRoster() {
+  if (SITE_URL || !ONLINE_SITE || ONLINE_SITE === '0' || typeof fetch !== 'function') return;
+  try {
+    const ac = new AbortController(); const tm = setTimeout(() => ac.abort(), 8000);
+    const r = await fetch(ONLINE_SITE.replace(/\/$/, '') + '/api/roster?code=' + encodeURIComponent(S().code), { signal: ac.signal }); clearTimeout(tm);
+    const j = await r.json(); if (!j.ok || !Array.isArray(j.classes) || !j.classes.length) return;
+    const classes = j.classes.map(c => ({ g: clean(c.g, 40), s: (c.s || []).map(x => [clean(x.n, 40), x.c && x.c !== c.g ? clean(x.c, 20) : '']).filter(x => x[0]) })).filter(c => c.g && c.s.length);
+    const sig = JSON.stringify(classes); if (db.roster && JSON.stringify(db.roster.classes) === sig) return;
+    db.roster = { v: 'online-' + now(), at: now(), classes }; save(true); pushAll();
+    console.log('📋 Нэрсийн жагсаалтыг онлайн сайтаас татлаа: ' + classes.length + ' анги, ' + classes.reduce((x, c) => x + c.s.length, 0) + ' сурагч');
+  } catch (e) { if (db.roster) console.log('ℹ️  Интернэтгүй — хадгалсан нэрсийн жагсаалтыг ашиглана (' + db.roster.classes.length + ' анги).'); }
+}
 srv.listen(PORT, () => {
-  banner();
+  banner(); pullRoster();
   if (SITE_URL) { TUN.url = SITE_URL; try { TUN.qr = qrDataUrl(SITE_URL); } catch (e) {} TUN.status = 'ok'; }
   else if (!process.env.NO_TUNNEL) tunnel([['cloudflared', 'tunnel', '--url', 'http://localhost:' + PORT]]);
 });

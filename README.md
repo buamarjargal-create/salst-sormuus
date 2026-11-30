@@ -16,7 +16,7 @@
 - Асуултууд `topics/<код>.js` файлд. `node test/topics.js` — сэдэв бүрийг ачаалж 4 шатыг бүтэн туулна.
 
 ## Ажиллуулах
-- Компьютер дээр: `START-SALST.command` (Mac) эсвэл `START-SALST.bat` (Windows). Node.js 18+ хэрэгтэй.
+- Компьютер дээр (интернэтгүй ч болно): `START-BIOLOGYBYAMRA.command` (Mac) эсвэл `START-BIOLOGYBYAMRA.bat` (Windows) — дэлгэрэнгүйг `ОФФЛАЙН-ЗААВАР.md`-ээс. Node.js 18+ хэрэгтэй.
 - Багш: `/teacher` · Сурагч: `/` · Проектор: `/projector`
 - Нэвтрэх нэр: `AmarjargalBuyanbaatar`. Нууц үг: Render дээр `TEACHER_PASSWORD`-д өөрөө тохируулна.
 
