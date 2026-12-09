@@ -20,7 +20,7 @@ function validQ(q) { const e = [];
   const lr = await fetch(B + '/api/teacher/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'AmarjargalBuyanbaatar', password: 'Test12345' }) });
   const cookie = (lr.headers.get('set-cookie') || '').split(';')[0];
   const T = (u, b) => b === undefined ? req('GET', u, undefined, { cookie }) : req('POST', u, b, { cookie });
-  const tl = await T('/api/t/topics'); ok(tl.ok && tl.topics.length === 14, 'сэдвийн тоо 14: ' + (tl.topics || []).length);
+  const tl = await T('/api/t/topics'); ok(tl.ok && tl.topics.length === 15, 'сэдвийн тоо 15: ' + (tl.topics || []).length);
   ok(tl.topics[0].current, 'анхдагч Салст сэдэв идэвхтэй');
   for (const tp of tl.topics) {
     const r = await T('/api/t/topic', { key: tp.key }); ok(r.ok, 'ачаалсан ' + tp.key);
