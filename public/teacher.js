@@ -367,7 +367,7 @@ function curTaskCard() {
   return o + '</div>';
 }
 function memberChips(list) {
-  return '<div class="mchips">' + list.map(function (m) { return '<span class="mchip ' + (m.answered ? 'ans' : 'wait') + (m.online ? '' : ' off') + '" title="' + esc(m.name) + (m.online ? '' : ' · офлайн') + '">' + (m.answered ? '✓ ' : '') + esc(m.name) + '</span>'; }).join('') + '</div>';
+  return '<div class="mchips">' + list.map(function (m) { return '<span class="mchip ' + (m.answered ? 'ans' : 'wait') + (m.online ? '' : ' off') + '" title="' + esc(m.name) + (m.online ? '' : ' · офлайн') + '">' + catImg(m.name, 20) + (m.answered ? '✓ ' : '') + esc(m.name) + '</span>'; }).join('') + '</div>';
 }
 function tansBox(ta, kind, ph) {
   if (!ta) return '<div class="tans empty">' + (kind === 'write' || ph === 'team' || kind === 'final' ? '✎ Багийн хариулт хараахан ирээгүй' : 'Багийн хариулт байхгүй') + '</div>';
@@ -400,7 +400,7 @@ function teamCards() {
       else if (st.kind !== 'q') o += tansBox(row.tans, st.kind, t.ph);
     } else {
       o += '<div class="tprog"><span class="small">Онлайн <b>' + onN + '/' + mem.length + '</b></span><span class="progress"><i style="width:' + (mem.length ? onN / mem.length * 100 : 0) + '%"></i></span></div>';
-      o += '<div class="mchips">' + mem.map(function (m) { return '<span class="mchip ' + (m.online ? 'ans' : 'wait off') + '">' + esc(m.name) + '</span>'; }).join('') + '</div>';
+      o += '<div class="mchips">' + mem.map(function (m) { return '<span class="mchip ' + (m.online ? 'ans' : 'wait off') + '">' + catImg(m.name, 20) + esc(m.name) + '</span>'; }).join('') + '</div>';
     }
     o += '</div>';
   });
@@ -711,7 +711,7 @@ function rResults() {
     var con = (s.charts && s.charts.concepts) || [];
     o += '<div class="card"><h3>Сэдэв / ойлголтоор</h3>' + (con.length ? Charts.hbars(con.map(function (c) { return { label: c.name, value: c.pct, text: c.pct + '% · ' + c.n, color: c.pct >= 70 ? CH.mint : c.pct >= 40 ? CH.butter : CH.pink }; }), { max: 100 }) + '<div class="small muted" style="margin-top:8px">Хамгийн сул ойлголт дээрээ. Ярилцлагад эндээс эхлээрэй.</div>' : '<div class="empty">' + stk('mol', 60) + '<div class="muted small">Хариулт ирэхэд энд гарна</div></div>') + '</div>';
     if (s.writeQ) o += '<div class="noprint">' + writePanel() + '</div>';
-    o += '<div class="card"><h3>Сурагчдын дүн</h3><div class="small muted">' + gradeNote(s) + '</div><div class="tbl-wrap"><table><thead><tr><th>#</th><th>Сурагч</th><th>Баг</th><th>Авсан оноо (' + G5(s).maxInd + '-аас)</th><th>Зөв</th><th>Хариулт</th><th class="noprint"></th></tr></thead><tbody>' + s.students.slice().sort(function (a, b) { return b.score - a.score || a.name.localeCompare(b.name, 'mn'); }).map(function (x, i) { return '<tr><td>' + (i + 1) + '</td><td><b>' + esc(x.name) + '</b></td><td>' + teamTag(x.team) + '</td><td><b>' + x.score + '</b> <span class="small muted">/ ' + G5(s).maxInd + '</span>' + (x.bonus ? ' <span class="pill butter" title="1-р байрны багийн бонус">+' + x.bonus + ' бонус</span>' : '') + '</td><td>' + x.correct + '</td><td>' + x.answers + '</td><td class="noprint"><button class="btn sm" data-a="award" data-s="' + esc(x.id) + '" data-n="' + esc(x.name) + '">± оноо</button></td></tr>'; }).join('') + '</tbody></table></div></div>';
+    o += '<div class="card"><h3>Сурагчдын дүн</h3><div class="small muted">' + gradeNote(s) + '</div><div class="tbl-wrap"><table><thead><tr><th>#</th><th>Сурагч</th><th>Баг</th><th>Авсан оноо (' + G5(s).maxInd + '-аас)</th><th>Зөв</th><th>Хариулт</th><th class="noprint"></th></tr></thead><tbody>' + s.students.slice().sort(function (a, b) { return b.score - a.score || a.name.localeCompare(b.name, 'mn'); }).map(function (x, i) { return '<tr><td>' + (i + 1) + '</td><td class="nowrap">' + catImg(x.name, 30) + ' <b>' + esc(x.name) + '</b></td><td>' + teamTag(x.team) + '</td><td><b>' + x.score + '</b> <span class="small muted">/ ' + G5(s).maxInd + '</span>' + (x.bonus ? ' <span class="pill butter" title="1-р байрны багийн бонус">+' + x.bonus + ' бонус</span>' : '') + '</td><td>' + x.correct + '</td><td>' + x.answers + '</td><td class="noprint"><button class="btn sm" data-a="award" data-s="' + esc(x.id) + '" data-n="' + esc(x.name) + '">± оноо</button></td></tr>'; }).join('') + '</tbody></table></div></div>';
     return o;
   });
 }

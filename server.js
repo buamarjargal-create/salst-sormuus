@@ -428,7 +428,7 @@ function cardView(s, st, q) { // сурагч бүрт нэг сорилд нэ�
 const winBonus = () => { const v = S().winBonus; return v === undefined ? 1 : v; };
 function bonusMap(teams) { const m = {}; if (R().phase !== 'done' || !winBonus()) return m; const win = new Set(teams.filter(t => t.rank === 1 && t.members > 0).map(t => t.team)); db.students.forEach(s => { if (win.has(s.team)) m[s.id] = winBonus(); }); return m; }
 // ⚡ Хамгийн хурдан зөв хариулсан 3 сурагч (үр дүнгийн үед)
-function fastest(qid, n) { return Object.values(db.answers).filter(a => a.qid === qid && a.ok === true && a.ms).sort((a, b) => a.ms - b.ms).slice(0, n || 3).map(a => { const s = stu(a.sid); return s ? { name: s.nm || s.name, team: s.team, sec: Math.round(a.ms / 100) / 10 } : null; }).filter(Boolean); }
+function fastest(qid, n) { return Object.values(db.answers).filter(a => a.qid === qid && a.ok === true && a.ms).sort((a, b) => a.ms - b.ms).slice(0, n || 3).map(a => { const s = stu(a.sid); return s ? { name: s.nm || s.name, key: s.name, team: s.team, sec: Math.round(a.ms / 100) / 10 } : null; }).filter(Boolean); }
 // 🔥 Дараалсан зөв хариултын цуваа (үр дүн нь гарсан хувийн асуултуудаар)
 function streakOf(sid) { const r = R(); let cur = 0, best = 0; (r.script || []).forEach(st => { if (!(r.revealed[st.id] || r.phase === 'done')) return; if (!['q', 'duel', 'final'].includes(st.kind)) return; const s0 = stu(sid); const qid = stepQid(st, s0 ? s0.team : 1); const a = db.answers[akey(sid, qid)]; if (a && a.ok === true) { cur++; if (cur > best) best = cur; } else cur = 0; }); return { cur, best }; }
 function studentView(s, g) {
