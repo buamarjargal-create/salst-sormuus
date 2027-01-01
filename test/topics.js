@@ -20,8 +20,9 @@ function validQ(q) { const e = [];
   const lr = await fetch(B + '/api/teacher/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'AmarjargalBuyanbaatar', password: 'Test12345' }) });
   const cookie = (lr.headers.get('set-cookie') || '').split(';')[0];
   const T = (u, b) => b === undefined ? req('GET', u, undefined, { cookie }) : req('POST', u, b, { cookie });
-  const tl = await T('/api/t/topics'); ok(tl.ok && tl.topics.length === 16, 'сэдвийн тоо 16: ' + (tl.topics || []).length);
+  const tl = await T('/api/t/topics'); ok(tl.ok && tl.topics.length === 31, 'сэдвийн тоо 31: ' + (tl.topics || []).length);
   ok(tl.topics[0].current, 'анхдагч Салст сэдэв идэвхтэй');
+  const MD = ['virus', 'journey', 'classic']; let mi = 0;
   for (const tp of tl.topics) {
     const r = await T('/api/t/topic', { key: tp.key }); ok(r.ok, 'ачаалсан ' + tp.key);
     let st = (await T('/api/t/state')).state;
@@ -30,6 +31,7 @@ function validQ(q) { const e = [];
     const per = s => st.questions.filter(q => q.active && q.stage === s).length;
     ok(per(1) === 6 && per(2) >= 1 && [1,2,3,4].every(t => st.questions.some(q => q.stage === 3 && q.team === t)) && per(4) === 4, tp.key + ' шатны бүтэц');
     ok(new Set(st.questions.map(q => q.id)).size === st.questions.length, tp.key + ' id давхардалгүй');
+    ok((await T('/api/t/settings', { mode: MD[mi++ % 3] })).ok, tp.key + ' горим');
     const S = []; for (let i = 0; i < 8; i++) { let l = await req('POST', '/api/join', { name: 'Сурагч ' + i, cls: '10Д' }); while (l._s === 429) { await sleep(5000); l = await req('POST', '/api/join', { name: 'Сурагч ' + i, cls: '10Д' }); } S.push(l.token); }
     ok(S.every(Boolean), tp.key + ' сурагчид орсон');
     ok((await T('/api/t/control', { action: 'start' })).ok, tp.key + ' эхэлсэн');

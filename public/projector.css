@@ -21,3 +21,6 @@ body.proj{font-size:clamp(16px,1.9vw,30px);overflow-x:hidden}
 .pc .float{animation:fl 3s ease-in-out infinite}@keyframes fl{50%{transform:translateY(-10px)}}
 .pc .tag{display:inline-block;border-radius:999px;padding:.1em .8em;font-weight:900;font-size:.8em}
 .pc .tag.ok{background:var(--mint-2)}.pc .tag.no{background:var(--rose-1)}.pc .tag.mid{background:var(--butter-2)}.pc .tag.wait{background:var(--lilac-1)}
+
+.pc .gamep{margin:0;padding:.5em 1em}.pc .gamep .gvh{font-size:1.2em}.pc .gamep .hpbar{height:.9em}.pc .jmap{max-height:26vh}
+.pc .gamep:has(.jmap){display:flex;align-items:center;gap:1.5vw}.pc .gamep .jmap{max-height:19vh;flex:1}.pc .gamep .jmap+.gvl{flex-direction:column;margin:0}

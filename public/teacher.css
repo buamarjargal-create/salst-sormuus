@@ -346,3 +346,9 @@ td.rk{font-weight:900;font-size:1.15rem}
   .tiles{grid-template-columns:repeat(4,1fr)}
   .dcard{break-inside:avoid}
 }
+
+.modes{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:8px 0 12px}.modeb{display:flex;flex-direction:column;gap:4px;align-items:flex-start;text-align:left;background:#fff;border:2.5px solid var(--lilac-2);border-radius:22px;padding:12px 14px}.modeb:hover{background:var(--lilac-1)}.modeb.on{border-color:var(--pink-4);background:var(--pink-1);box-shadow:0 0 0 3px var(--pink-2)}.modeb .mi{font-size:1.7rem;line-height:1}.modeb .pill{margin-top:auto}
+.extras{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px}.extras .chk{background:#fff;border-radius:16px;padding:8px 12px;margin:0;display:flex;gap:10px;align-items:flex-start}.extras .chk input{margin-top:4px;width:18px;height:18px;flex:none}.extras small{display:block;color:var(--muted);font-weight:600}
+.confi{background:#fff;border-radius:16px;padding:10px 12px;margin-top:8px}
+.pnum.s5,.stagechip.s5{background:var(--sky-2)}
+@media (max-width:760px){.modes,.extras{grid-template-columns:1fr}}

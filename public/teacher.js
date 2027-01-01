@@ -10,9 +10,9 @@ var qf = { stage: '', type: '', txt: '' }, ui = { prev: false, nav: false };
 var CHAT = { 1: [], 2: [], 3: [], 4: [] }, chatOpen = false, chatTeam = 1, chatAll = false, seen = { 1: 0, 2: 0, 3: 0, 4: 0 };
 try { var _t = localStorage.getItem('enzT_tab'); if (_t) TAB = _t; var _s = JSON.parse(localStorage.getItem('enzT_seen') || 'null'); if (_s) seen = _s; } catch (e) {}
 
-var KINDS = { q: ['ind', 'rev'], write: ['team'], peer: ['peer', 'rev'], duel: ['ind', 'team', 'rev'], final: ['ind', 'team', 'rev'] };
+var KINDS = { q: ['ind', 'rev'], write: ['team'], peer: ['peer', 'rev'], duel: ['ind', 'team', 'rev'], final: ['ind', 'team', 'rev'], fix: ['ind', 'rev'] };
 var PHL = { ind: 'Хувийн хариулт', team: 'Багийн хэлэлцүүлэг', peer: 'Өөр багийг үнэлэх', rev: 'Үр дүн, тайлбар' };
-var KINDL = { q: 'Асуулт', write: 'Багийн хариулт бичих', peer: 'Бусдын хариултыг шалгах', duel: 'Багийн тулаан', final: 'Эцсийн сорил' };
+var KINDL = { q: 'Асуулт', write: 'Багийн хариулт бичих', peer: 'Бусдын хариултыг шалгах', duel: 'Багийн тулаан', final: 'Эцсийн сорил', fix: 'Алдаагаа засах' };
 var TYPEL = { mcq: 'Нэг сонголт', multi: 'Олон сонголт', tf: 'Үнэн / Худал', order: 'Дараалал', match: 'Тааруулах', short: 'Богино хариулт' };
 var RATEL = { ok: '✅ Зөв', partial: '🟡 Хэсэгчлэн', wrong: '❌ Буруу' };
 var ABC = 'АБВГДЕЖЗ';
@@ -132,7 +132,7 @@ function syncRoster(s) {
   post('/api/t/roster', r).then(function (j) { rosterSyncing = false; if (j.ok && ROSTER_PENDING) toast('📋 Журналаас ' + j.classes + ' анги, ' + j.students + ' сурагчийн нэрс орлоо.', 'ok'); ROSTER_PENDING = null; }).catch(function () { rosterSyncing = false; });
 }
 function apply(s) {
-  ST = s; OFF = s.t.now - Date.now(); syncRoster(s);
+  ST = s; OFF = s.t.now - Date.now(); Charts.names = (s.stages || []).map(function (x) { return x.name; }); syncRoster(s);
   if (s.chat) [1, 2, 3, 4].forEach(function (t) { CHAT[t] = (s.chat[t] || []).slice(); });
   renderAll();
 }
@@ -204,20 +204,13 @@ function renderHdr() {
 }
 
 /* ---------- алхмын зам (шатаар бүлэглэсэн) ---------- */
-function previewScript() {
-  var a = function (st) { return ST.questions.filter(function (q) { return q.active && q.stage === st; }).sort(function (x, y) { return x.slot - y.slot || x.order - y.order; }); };
-  var sc = []; a(1).forEach(function (q, i) { sc.push({ stage: 1, kind: 'q', label: 'Асуулт ' + (i + 1) }); });
-  if (a(2).length) { sc.push({ stage: 2, kind: 'write', label: 'Багийн хариулт' }); sc.push({ stage: 2, kind: 'peer', label: 'Шалгалт' }); }
-  if (a(3).length) sc.push({ stage: 3, kind: 'duel', label: 'Тулаан' });
-  if (a(4).length) sc.push({ stage: 4, kind: 'final', label: 'Эцсийн сорил' });
-  return sc;
-}
+function previewScript() { return ST.plan || []; }
 function renderPath() {
   var t = ST.t, live = t.phase === 'live', sc = ST.script && ST.script.length ? ST.script : previewScript();
   var sig = JSON.stringify([t.phase, t.step, t.phIndex, (ST.stages || []).map(function (x) { return x.name; }), sc.map(function (x) { return [x.label, x.stage, x.revealed]; })]);
   paint($('path'), 'path', sig, function () {
     var o = '';
-    [1, 2, 3, 4].forEach(function (n) {
+    [1, 2, 3, 4, 5].forEach(function (n) {
       var items = []; sc.forEach(function (x, i) { if (x.stage === n) items.push([x, i]); }); if (!items.length) return;
       var sg = stageOf(n), on = live && t.stage === n, done = t.phase === 'done' || (live && t.stage > n);
       o += '<div class="pgrp' + (on ? ' on' : '') + (done ? ' done' : '') + '"><div class="pghead"><span class="pnum s' + n + '">' + n + '</span><span>' + esc(sg.name) + '</span></div><div class="pchips">';
@@ -245,6 +238,7 @@ document.addEventListener('click', function (ev) {
   if (a === 'start') ctl('start').then(function (j) { j.ok && toast('Сорилт эхэллээ. Амжилт! 🌸', 'ok'); });
   else if (a === 'pause' || a === 'resume' || a === 'lock' || a === 'unlock' || a === 'chatoff' || a === 'chaton') ctl(a);
   else if (a === 'next') ctl('next');
+  else if (a === 'mode') post('/api/t/settings', { mode: b.dataset.m }).then(function (j) { if (j.ok) { $('main').dataset.drawn = ''; toast('Горим солигдлоо.', 'ok'); } });
   else if (a === 'add30') ctl('addtime', { sec: 30 }); else if (a === 'sub30') ctl('addtime', { sec: -30 });
   else if (a === 'end') ask({ title: 'Сорилтыг дуусгах', text: 'Сорилтыг одоо дуусгаж эцсийн дүнг гаргах уу? Бүх алхмын үр дүн нээгдэнэ.', ok: '🏁 Дуусгах', danger: true }).then(function (y) { if (y) ctl('end'); });
   else if (a === 'reset') resetFlow();
@@ -310,22 +304,37 @@ function liveCounts() {
 }
 function rLive() {
   var s = ST, t = s.t;
-  var sig = JSON.stringify([t.phase, t.step, t.ph, t.locked, t.paused, s.live, s.teams, s.writeAnswers, s.writeQ, s.students.map(function (x) { return [x.id, x.online, x.team, x.name]; }), s.feed.length && s.feed[s.feed.length - 1].t, s.onlineCount, s.join, s.tunnel && [s.tunnel.url, s.tunnel.qr && s.tunnel.qr.length], s.siteUrl, s.settings.code, s.firstPw, ui.prev, s.settings.teams, s.settings.areas]);
+  var sig = JSON.stringify([t.phase, t.step, t.ph, t.locked, t.paused, s.live, s.teams, s.writeAnswers, s.writeQ, s.students.map(function (x) { return [x.id, x.online, x.team, x.name]; }), s.feed.length && s.feed[s.feed.length - 1].t, s.onlineCount, s.join, s.tunnel && [s.tunnel.url, s.tunnel.qr && s.tunnel.qr.length], s.siteUrl, s.settings.code, s.firstPw, ui.prev, s.settings.teams, s.settings.areas, s.game, s.conf, s.cards, s.modes, s.settings.extras]);
   paint($('main'), 'live', sig, function () {
     var o = '';
     if (s.firstPw) o += '<div class="warnbox">⚠ Та анхны нууц үгээ ашиглаж байна. <button class="linkb" data-a="tab" data-t="settings">Тохиргоо</button> хэсэгт очиж нууц үгээ солино уу.</div>';
     o += liveTiles();
     o += '<div class="lgrid"><div class="lmain">' + curTaskCard() + (t.phase === 'live' && (t.kind === 'write' || t.kind === 'peer') ? writePanel() : '') + teamCards() + '</div>';
-    o += '<div class="lside">' + joinCard() + boardCard() + feedCard() + '</div></div>';
+    o += '<div class="lside">' + gameCardT() + confCard(5) + joinCard() + boardCard() + feedCard() + '</div></div>';
     return o;
   });
+}
+var EXTRA_INFO = [['conf', '💪 Итгэлийн түвшин', 'Итгэлтэй атлаа буруу хариулсныг танд жагсаана'], ['fire', '🔥 Галын цуваа', 'Дараалан 3 зөв бол багт нэмэлт хүч'], ['card', '🃏 Туслах карт', '2 сонголт хасах эсвэл +20 сек, 1 удаа'], ['fix', '🩹 Алдаагаа засах', 'Нэг алдаагаа засаж хагас оноо авна']];
+function modePicker() {
+  var s = ST, ex = s.settings.extras || {};
+  return '<h3 style="margin-top:14px">Тоглоомын горим сонгох</h3><div class="modes">' + (s.modes || []).map(function (m) { return '<button type="button" class="modeb' + (m.on ? ' on' : '') + '" data-a="mode" data-m="' + m.id + '" aria-pressed="' + m.on + '"><span class="mi">' + m.icon + '</span><b>' + esc(m.name) + '</b><span class="small">' + esc(m.short) + '</span><span class="pill white">⏱ ≈ ' + mmss(m.sec) + '</span></button>'; }).join('') + '</div>' +
+    '<div class="extras">' + EXTRA_INFO.map(function (x) { return '<label class="chk"><input type="checkbox" data-x="' + x[0] + '"' + (ex[x[0]] ? ' checked' : '') + '><span><b>' + x[1] + '</b><small>' + x[2] + '</small></span></label>'; }).join('') + '</div>';
+}
+document.addEventListener('change', function (ev) { var i = ev.target.closest && ev.target.closest('.extras [data-x]'); if (!i) return; var e = {}; e[i.dataset.x] = i.checked; post('/api/t/settings', { extras: e }).then(function (j) { if (j.ok) toast('Хадгалагдлаа.', 'ok'); else { sigs.live = null; renderTab(); } }); });
+function gameCardT() {
+  var g = ST.game; if (!g || ST.t.phase === 'lobby') return ''; var h = gameBlock(g, ST.stages || [], 0, 96); var c = ST.cards || {};
+  return '<div class="card tint-pink"><h3>' + esc(((ST.modes || []).filter(function (m) { return m.on; })[0] || {}).name || 'Тоглоом') + '</h3>' + (h || '<p class="muted small">🔥 Галтай сурагч одоогоор алга.</p>') + (c.used ? '<div class="small muted" style="margin-top:8px">🃏 Карт хэрэглэсэн: ' + c.used + ' сурагч</div>' : '') + '</div>';
+}
+function confCard(n) {
+  var a = (ST.conf || []).filter(function (x) { return x.sureWrong.length; }); if (!a.length) return '';
+  return '<div class="card tint-peach"><h3>💡 Итгэлтэй атлаа буруу</h3><p class="small muted">Буруу ойлголт байж болзошгүй. Тайлбарлахдаа эндээс эхлээрэй.</p>' + a.slice(0, n || 99).map(function (x) { return '<div class="confi"><div class="row" style="justify-content:space-between;gap:8px"><b>' + esc(x.concept || x.qid) + '</b><span class="pill pink">' + x.sureWrong.length + ' сурагч</span></div><div class="small">' + esc(x.text) + '</div>' + (x.misconception ? '<div class="small muted">↳ ' + esc(x.misconception) + '</div>' : '') + '<div class="small muted">' + esc(x.sureWrong.join(', ')) + '</div></div>'; }).join('') + '</div>';
 }
 function liveTiles() {
   var s = ST, t = s.t, lc = liveCounts(), sg = stageOf(t.stage);
   var tile = function (cls, k, v, sub, img) { return '<div class="tile ' + cls + '">' + (img ? stk(img, 40, 'tstk') : '') + '<div class="k">' + k + '</div><div class="v">' + v + '</div>' + (sub ? '<div class="tsub">' + sub + '</div>' : '') + '</div>'; };
   var o = '<div class="tiles">';
   o += tile('pink', 'Онлайн сурагч', s.onlineCount + '<small>/' + s.total + '</small>', s.total - s.onlineCount ? (s.total - s.onlineCount) + ' сурагч хүлээгдэж байна' : 'Бүгд холбогдсон 💖', 'tongue');
-  o += tile('lilac', 'Шат', t.phase === 'live' ? t.stage + '<small>/4</small>' : t.phase === 'done' ? '🏁' : '0<small>/4</small>', t.phase === 'live' ? esc(sg.name) : t.phase === 'done' ? 'Бүх шат дууссан' : 'Эхлээгүй байна');
+  o += tile('lilac', 'Шат', t.phase === 'live' ? t.stage + '<small>/' + t.stageCount + '</small>' : t.phase === 'done' ? '🏁' : '0<small>/' + t.stageCount + '</small>', t.phase === 'live' ? esc(sg.name) : t.phase === 'done' ? 'Бүх шат дууссан' : 'Эхлээгүй байна');
   o += tile('butter', 'Үе', '<span class="vt">' + (t.phase === 'live' ? esc(PHL[t.ph] || '') : t.phase === 'done' ? 'Дууссан' : 'Бэлтгэл') + '</span>', t.phase === 'live' ? 'Алхам ' + (t.step + 1) + '/' + t.stepCount + ' · ' + esc((curStep() || {}).label || '') : (previewScript().length + ' алхам'));
   o += tile('white', lc ? lc.k : 'Хариулсан', lc ? lc.v : '—', lc ? '<span class="progress"><i style="width:' + Math.round(lc.p * 100) + '%"></i></span>' : 'Одоогоор даалгавар алга');
   return o + '</div>';
@@ -334,6 +343,7 @@ function curTaskCard() {
   var s = ST, t = s.t, st = curStep(), o = '<div class="card tint-pink task">';
   if (t.phase === 'lobby') {
     o += '<div class="taskhead"><div><h2>Сорилт эхлэхэд бэлэн 🌸</h2><p class="muted">Сурагчид нэр, ангиа бичиж нэвтэрч байна (баг автоматаар хуваарилагдана). Бүгд ормогц «Эхлүүлэх» товчийг дарна уу.</p></div>' + stk('egg', 86, 'float') + '</div>';
+    o += modePicker();
     o += '<div class="stgrid">' + s.stages.map(function (g) { return '<div class="stcard s' + g.id + '"><div class="sthead"><span class="pnum s' + g.id + '">' + g.id + '</span><b>' + esc(g.name) + '</b></div><div class="small">' + esc(g.title) + '</div><div class="small muted clamp3">' + esc(g.desc) + '</div></div>'; }).join('') + '</div>';
     o += '<div class="row" style="margin-top:14px"><button class="btn primary lg" data-a="start">▶ Сорилтыг эхлүүлэх</button><span class="muted small">' + s.onlineCount + '/' + s.total + ' сурагч онлайн</span></div>';
     return o + '</div>';
@@ -343,11 +353,13 @@ function curTaskCard() {
     return o + '</div>';
   }
   var sg = stageOf(t.stage), L = s.live || { teams: [] }, q = (st.kind === 'q' || st.kind === 'write' || st.kind === 'peer') && L.teams[0] ? qById(L.teams[0].qid) : null;
-  o += '<div class="taskhead"><div class="tt"><div class="muted small">ОДООГИЙН ДААЛГАВАР</div><h2>' + esc(KINDL[st.kind] || '') + (st.kind === 'q' ? ' · ' + esc(st.label) : '') + '</h2><div class="row" style="gap:8px"><span class="stagechip s' + t.stage + '">' + esc(sg.icon || '') + ' ' + esc(sg.name) + '</span><span class="pill white">' + esc(PHL[t.ph] || '') + '</span>' + (q ? '<span class="pill">' + esc(TYPEL[q.type]) + '</span>' + (q.concept ? '<span class="pill butter">' + esc(q.concept) + '</span>' : '') : '') + '</div></div>' + stk(pick('science', st.id), 64, 'float d1') + '</div>';
+  o += '<div class="taskhead"><div class="tt"><div class="muted small">ОДООГИЙН ДААЛГАВАР</div><h2>' + esc(t.boss ? 'Эцсийн босс' : KINDL[st.kind] || '') + (st.kind === 'q' ? ' · ' + esc(st.label) : '') + '</h2><div class="row" style="gap:8px"><span class="stagechip s' + t.stage + '">' + esc(sg.icon || '') + ' ' + esc(sg.name) + '</span><span class="pill white">' + esc(PHL[t.ph] || '') + '</span>' + (q ? '<span class="pill">' + esc(TYPEL[q.type]) + '</span>' + (q.concept ? '<span class="pill butter">' + esc(q.concept) + '</span>' : '') : '') + '</div></div>' + stk(pick('science', st.id), 64, 'float d1') + '</div>';
   o += '<p class="small muted clamp2" style="margin:8px 0 0">' + esc(sg.title) + ' — ' + esc(sg.desc) + '</p>';
   if (q) {
     o += '<div class="qbox">' + (ui.prev ? qFull(q) : '<div class="qtext">' + esc(q.text) + '</div>' + (q.image ? '<img class="qimg" src="/img/q/' + encodeURIComponent(q.image) + '" alt="" style="max-height:180px">' : '') + (q.graph ? '<div class="small muted">📈 График бүхий асуулт — «Бүтнээр харах» дарна уу.</div>' : '')) + '</div>';
     o += '<div class="row tbtns"><button class="btn sm lilac" data-a="prev">' + (ui.prev ? '🙈 Хураах' : '👁 Бүтнээр харах (зөв хариутай)') + '</button>' + (st.kind === 'q' ? '<button class="btn sm" data-a="ans" data-q="' + q.id + '">📊 Хариултууд</button>' : '') + presentBtns(q.id) + '<button class="btn sm ghost" data-a="clearp">Проектор цэвэрлэх</button></div>';
+  } else if (st.kind === 'fix') {
+    o += '<div class="qbox"><div class="small"><b>Сурагч бүр өөр асуулттай.</b> Өөрийн нэг алдсан асуулттай төстэй асуултад хариулж, зөв бол хагас оноо буцааж авна. Алдаагүй сурагч нэмэлт асуулт авна.</div></div>';
   } else {
     o += '<div class="qbox"><div class="small"><b>Баг бүр өөр асуулттай.</b> Доорх багийн картууд дээр асуулт, хариулт нь харагдана.</div></div>';
     o += '<div class="row tbtns"><button class="btn sm lilac" data-a="prev">' + (ui.prev ? '🙈 Хураах' : '👁 Асуултуудыг бүтнээр харах') + '</button><button class="btn sm ghost" data-a="clearp">Проектор цэвэрлэх</button></div>';
@@ -384,7 +396,8 @@ function teamCards() {
       if (st.kind !== 'write') o += '<div class="tprog"><span class="small">' + lbl + ' <b>' + ansN + '/' + mem.length + '</b></span><span class="progress"><i style="width:' + (mem.length ? ansN / mem.length * 100 : 0) + '%"></i></span></div>';
       else o += '<div class="tprog"><span class="small">Онлайн <b>' + onN + '/' + mem.length + '</b></span></div>';
       o += memberChips(mem);
-      if (st.kind !== 'q') o += tansBox(row.tans, st.kind, t.ph);
+      if (st.kind === 'fix') { if (row.fixOk != null) o += '<div class="small">🩹 Зөв хариулсан: <b>' + row.fixOk + '/' + mem.length + '</b></div>'; }
+      else if (st.kind !== 'q') o += tansBox(row.tans, st.kind, t.ph);
     } else {
       o += '<div class="tprog"><span class="small">Онлайн <b>' + onN + '/' + mem.length + '</b></span><span class="progress"><i style="width:' + (mem.length ? onN / mem.length * 100 : 0) + '%"></i></span></div>';
       o += '<div class="mchips">' + mem.map(function (m) { return '<span class="mchip ' + (m.online ? 'ans' : 'wait off') + '">' + esc(m.name) + '</span>'; }).join('') + '</div>';
@@ -675,7 +688,7 @@ $('main').addEventListener('click', function (ev) {
 /* ================= ДҮН ================= */
 function rResults() {
   var s = ST;
-  var sig = JSON.stringify([s.teams, s.students, s.charts, s.settings.scoreMode, s.t.phase, s.writeAnswers, s.writeQ, s.qstats, s.settings.teams]);
+  var sig = JSON.stringify([s.teams, s.students, s.charts, s.settings.scoreMode, s.t.phase, s.writeAnswers, s.writeQ, s.qstats, s.settings.teams, s.conf, s.stages]);
   paint($('main'), 'res', sig, function () {
     var rank = s.teams.slice().sort(function (a, b) { return a.rank - b.rank; });
     var o = '<div class="printh">biologybyamra · ' + esc(s.settings.className) + ' · ' + esc(s.settings.topic) + ' — дүнгийн хураангуй (' + new Date().toLocaleDateString() + ')</div>';
@@ -684,16 +697,17 @@ function rResults() {
     o += '<div class="tiles podium">' + rank.map(function (t) { return '<div class="tile ttile" style="--tc:' + tcol(t.team) + '">' + stk(TEAMIMG[t.team], 42, 'tstk') + '<div class="k">#' + t.rank + ' · ' + esc(t.name) + '</div><div class="v">' + t.score + '<small> оноо</small></div><div class="tsub">Гишүүдийн дундаж ' + t.avg + '/' + G5(s).maxInd + ' · нийлбэр ' + t.sum + ' · ' + t.members + ' гишүүн · нарийвчлал ' + t.accuracy + '%</div></div>'; }).join('') + '</div>';
     o += '<div class="rgrid"><div class="card"><h3>Шат бүрийн оноо</h3>' + Charts.stacked(rank.map(function (r) { return { name: r.name, color: tcol(r.team), stages: r.stages, score: r.score }; })) + '</div>';
     o += '<div class="card"><h3>Багийн нийт оноо</h3>' + Charts.columns([1, 2, 3, 4].map(function (k) { var t = s.teams[k - 1]; return { label: t.name, value: Math.max(0, t.score), text: t.score, color: tcol(k) }; }), { height: 210 }) + '</div></div>';
-    o += '<div class="card"><h3>Багийн дүн</h3><div class="tbl-wrap"><table><thead><tr><th>#</th><th>Баг</th><th>Багийн оноо</th><th>Дундаж</th><th>Нийлбэр</th><th>Ш1</th><th>Ш2</th><th>Ш3</th><th>Ш4</th><th class="noprint"></th></tr></thead><tbody>' + rank.map(function (t) { return '<tr><td class="rk">' + t.rank + '</td><td class="nowrap">' + teamTag(t.team) + ' <span class="small muted">' + t.members + ' гишүүн</span></td><td><b>' + t.score + '</b></td><td>' + t.avg + '</td><td>' + t.sum + '</td><td>' + t.stages[1] + '</td><td>' + t.stages[2] + '</td><td>' + t.stages[3] + '</td><td>' + t.stages[4] + '</td><td class="noprint"><button class="btn sm" data-a="award" data-t="' + t.team + '">± оноо</button></td></tr>'; }).join('') + '</tbody></table></div><div class="small muted">' + (s.settings.scoreMode === 'sum' ? 'Гишүүдийн нийлбэр оноо' : 'Гишүүдийн дундаж оноо (7 ба 6 гишүүнтэй багт шударга)') + ' + багийн оноо.</div></div>';
+    o += '<div class="card"><h3>Багийн дүн</h3><div class="tbl-wrap"><table><thead><tr><th>#</th><th>Баг</th><th>Багийн оноо</th><th>Дундаж</th><th>Нийлбэр</th>' + s.stages.map(function (g) { return '<th title="' + esc(g.name) + '">Ш' + g.id + '</th>'; }).join('') + '<th class="noprint"></th></tr></thead><tbody>' + rank.map(function (t) { return '<tr><td class="rk">' + t.rank + '</td><td class="nowrap">' + teamTag(t.team) + ' <span class="small muted">' + t.members + ' гишүүн</span></td><td><b>' + t.score + '</b></td><td>' + t.avg + '</td><td>' + t.sum + '</td>' + s.stages.map(function (g) { return '<td>' + t.stages[g.id] + '</td>'; }).join('') + '<td class="noprint"><button class="btn sm" data-a="award" data-t="' + t.team + '">± оноо</button></td></tr>'; }).join('') + '</tbody></table></div><div class="small muted">' + (s.settings.scoreMode === 'sum' ? 'Гишүүдийн нийлбэр оноо' : 'Гишүүдийн дундаж оноо (7 ба 6 гишүүнтэй багт шударга)') + ' + багийн оноо.</div></div>';
     // асуулт тус бүр
     var perQ = (s.charts && s.charts.perQ) || [];
     var extra = s.questions.filter(function (q) { return q.stage === 3 && (s.qstats[q.id] || {}).answered; });
     if (perQ.length || extra.length) {
       o += '<div class="card"><div class="taskhead"><h3>Асуулт тус бүрийн зөв / буруу</h3><span class="small muted">Дарж хүн бүрийн хариултыг харна</span></div><div class="dgrid">';
-      perQ.forEach(function (p, i) { o += donutCard(p.id, '1-р шат · А' + (i + 1), p.text, p.dist.correct, p.dist.wrong, p.dist.partial || 0, Math.max(0, p.dist.total - p.dist.answered)); });
-      extra.forEach(function (q) { var c = s.qstats[q.id]; o += donutCard(q.id, '3-р шат · ' + tname(q.team || 1), q.text, c.correct, c.wrong, c.partial + c.pending, 0); });
+      perQ.forEach(function (p, i) { o += donutCard(p.id, 'А' + (i + 1), p.text, p.dist.correct, p.dist.wrong, p.dist.partial || 0, Math.max(0, p.dist.total - p.dist.answered)); });
+      extra.forEach(function (q) { var c = s.qstats[q.id]; o += donutCard(q.id, 'Тулаан · ' + tname(q.team || 1), q.text, c.correct, c.wrong, c.partial + c.pending, 0); });
       o += '</div>' + Charts.legend([{ label: 'Зөв', color: CH.mint }, { label: 'Буруу', color: CH.rose }, { label: 'Хэсэгчлэн / үнэлгээгүй', color: CH.butter }, { label: 'Хариулаагүй', color: CH.track }]) + '</div>';
     }
+    o += confCard();
     var con = (s.charts && s.charts.concepts) || [];
     o += '<div class="card"><h3>Сэдэв / ойлголтоор</h3>' + (con.length ? Charts.hbars(con.map(function (c) { return { label: c.name, value: c.pct, text: c.pct + '% · ' + c.n, color: c.pct >= 70 ? CH.mint : c.pct >= 40 ? CH.butter : CH.pink }; }), { max: 100 }) + '<div class="small muted" style="margin-top:8px">Хамгийн сул ойлголт дээрээ. Ярилцлагад эндээс эхлээрэй.</div>' : '<div class="empty">' + stk('mol', 60) + '<div class="muted small">Хариулт ирэхэд энд гарна</div></div>') + '</div>';
     if (s.writeQ) o += '<div class="noprint">' + writePanel() + '</div>';
@@ -735,7 +749,7 @@ $('main').addEventListener('click', function (ev) {
 
 /* ================= ТОХИРГОО ================= */
 var SCORE_INFO = [['ind', 'Хувийн зөв хариулт', '1, 3-р шатанд сурагч бүр зөв хариулбал авна.'], ['teamQ', 'Багийн зөв хариулт', '1-р шатанд багийн олонх зөв, 2-р шатанд багийн хариулт «Зөв», 3, 4-р шатанд түгжсэн хариулт зөв бол багт өгнө.'], ['teamPartial', 'Багийн хэсэгчлэн зөв', '2-р шатанд багийн бичсэн хариулт «Хэсэгчлэн зөв» гэж үнэлэгдвэл.'], ['peerHit', 'Peer Check — яг таарсан', 'Өөр багийн хариултыг эцсийн үнэлгээтэй яг ижил үнэлсэн сурагч бүрт.'], ['peerNear', 'Peer Check — ойролцоо', 'Үнэлгээ нь нэг шатаар зөрсөн (жишээ нь Зөв ↔ Хэсэгчлэн) сурагчид.']];
-var TIME_INFO = [['q', '1-р шат · асуулт бүр', { ind: 'Хувийн хариулт', rev: 'Үр дүн, тайлбар' }], ['write', '2-р шат · багийн хариулт', { team: 'Багийн хариулт бичих' }], ['peer', '2-р шат · Peer Check', { peer: 'Өөр багийг үнэлэх', rev: 'Үр дүн' }], ['duel', '3-р шат · Duel', { ind: 'Хувийн хариулт', team: 'Багийн хэлэлцүүлэг, түгжих', rev: 'Үр дүн' }], ['final', '4-р шат · Save Your Team', { ind: 'Хувийн хариулт', team: 'Багийн хариулт', rev: 'Үр дүн' }]];
+var TIME_INFO = [['q', 'Хувийн асуулт бүр', { ind: 'Хувийн хариулт', rev: 'Үр дүн, тайлбар' }], ['write', 'Багийн хариулт бичих', { team: 'Багийн хариулт бичих' }], ['peer', 'Peer Check', { peer: 'Өөр багийг үнэлэх', rev: 'Үр дүн' }], ['duel', 'Багийн тулаан', { ind: 'Хувийн хариулт', team: 'Багийн хэлэлцүүлэг, түгжих', rev: 'Үр дүн' }], ['final', 'Эцсийн сорил', { ind: 'Хувийн хариулт', team: 'Багийн хариулт', rev: 'Үр дүн' }], ['fix', 'Алдаагаа засах', { ind: 'Хувийн хариулт', rev: 'Үр дүн' }]];
 function rSettings() {
   var m = $('main'); if (m.dataset.drawn === 'set') return; m.dataset.drawn = 'set';
   var s = ST.settings, chk = function (id, v, l, d) { return '<label class="chk big"><input id="' + id + '" type="checkbox"' + (v ? ' checked' : '') + '><span><b>' + l + '</b>' + (d ? '<small>' + d + '</small>' : '') + '</span></label>'; };
@@ -754,7 +768,7 @@ function rSettings() {
     '<div class="srow"><div><b>1-р байрны багт нэмэх оноо</b><div class="small muted">Сорилт дуусахад 1-р байрт орсон багийн гишүүн бүрт нэмнэ (0 бол нэмэхгүй)</div></div><input type="number" min="0" max="5" step="0.5" id="g_win" value="' + (s.winBonus != null ? s.winBonus : 1) + '" aria-label="1-р байрны нэмэлт оноо"></div>' +
     '<button class="btn primary" type="button" id="c_save_g">💾 Хадгалах</button></div>';
   o += '<div class="card"><div class="taskhead"><h3>Оноо (жин)</h3>' + stk('egg', 44) + '</div>' + SCORE_INFO.filter(function (x) { return x[0] !== 'teamQ' && x[0] !== 'teamPartial'; }).map(function (x) { return '<div class="srow"><div><b>' + x[1] + '</b><div class="small muted">' + x[2] + '</div></div><input type="number" min="0" max="100" class="sc" data-key="' + x[0] + '" value="' + (s.scoring[x[0]] != null ? s.scoring[x[0]] : 0) + '" aria-label="' + esc(x[1]) + '"></div>'; }).join('') + '<button class="btn primary" type="button" id="c_save_sc">💾 Оноо хадгалах</button></div>';
-  o += '<div class="card"><div class="taskhead"><h3>Хугацаа (секунд)</h3>' + stk('bread', 44) + '</div>' + TIME_INFO.map(function (x) { var tm = s.timing[x[0]] || {}; return '<div class="tgrp"><div class="tgh"><b>' + x[1] + '</b><span class="pill white js-sub" data-kind="' + x[0] + '"></span></div><div class="trow">' + Object.keys(x[2]).map(function (p) { return '<div><label for="tm_' + x[0] + p + '">' + x[2][p] + '</label><input id="tm_' + x[0] + p + '" type="number" min="5" max="900" class="tm_in" data-kind="' + x[0] + '" data-ph="' + p + '" value="' + (tm[p] != null ? tm[p] : 30) + '"></div>'; }).join('') + '</div></div>'; }).join('') + '<div class="ttotal" id="t_total"></div><button class="btn primary" type="button" id="c_save_tm">💾 Хугацаа хадгалах</button></div>';
+  o += '<div class="card"><div class="taskhead"><h3>Хугацаа (секунд)</h3>' + stk('bread', 44) + '</div><p class="small muted">Одоогийн горим: <b>' + esc(((ST.modes || []).filter(function (m) { return m.on; })[0] || {}).name || '') + '</b>. Горим бүр өөрийн хугацаатай. Дараалуулах, тааруулах асуултад автоматаар +20 секунд нэмэгдэнэ.</p>' + TIME_INFO.filter(function (x) { return s.timing[x[0]] && (ST.plan || []).some(function (p) { return p.kind === x[0]; }); }).map(function (x) { var tm = s.timing[x[0]] || {}; return '<div class="tgrp"><div class="tgh"><b>' + x[1] + '</b><span class="pill white js-sub" data-kind="' + x[0] + '"></span></div><div class="trow">' + Object.keys(x[2]).map(function (p) { return '<div><label for="tm_' + x[0] + p + '">' + x[2][p] + '</label><input id="tm_' + x[0] + p + '" type="number" min="5" max="900" class="tm_in" data-kind="' + x[0] + '" data-ph="' + p + '" value="' + (tm[p] != null ? tm[p] : 30) + '"></div>'; }).join('') + '</div></div>'; }).join('') + '<div class="ttotal" id="t_total"></div><button class="btn primary" type="button" id="c_save_tm">💾 Хугацаа хадгалах</button></div>';
   o += '<div class="card"><div class="taskhead"><h3>Багууд</h3>' + stk('purple', 44) + '</div>' + teamEditor('se') + '</div>';
   o += '<div class="card"><div class="taskhead"><h3>Нууц үг солих</h3>' + stk('mouse', 44) + '</div><label for="p_cur">Одоогийн нууц үг</label><input id="p_cur" type="password" autocomplete="current-password"><label for="p_new">Шинэ нууц үг (8+ тэмдэгт)</label><input id="p_new" type="password" autocomplete="new-password"><label for="p_con">Шинэ нууц үг давтах</label><input id="p_con" type="password" autocomplete="new-password"><p id="p_err" class="err hide" role="alert"></p><button class="btn primary" type="button" id="p_save" style="margin-top:12px">🔑 Нууц үг солих</button></div>';
   o += '<div class="card"><div class="taskhead"><h3>Нөөцлөлт</h3>' + stk('dna', 44) + '</div><p class="small muted">Бүх сурагч, асуулт, оноо, тохиргоог нэг файлд татаж хадгална. Сорилт эхлэх, дуусах, шинэчлэхийн өмнө систем өөрөө автомат нөөц хийдэг.</p><div class="row"><a class="btn" href="/api/t/backup.json">⬇ Нөөц файл татах</a><label class="btn lilac fileb">⬆ Нөөцөөс сэргээх<input type="file" id="b_file" accept="application/json,.json" class="hide"></label></div>' +
@@ -763,12 +777,9 @@ function rSettings() {
   m.innerHTML = o;
   var calc = function () {
     var v = function (k, p) { var e = document.querySelector('.tm_in[data-kind="' + k + '"][data-ph="' + p + '"]'); return e ? (+e.value || 0) : 0; };
-    var act = function (st) { return ST.questions.filter(function (q) { return q.active && q.stage === st; }).length; };
-    var n1 = act(1), hasW = act(2) > 0, hasD = act(3) > 0, hasF = act(4) > 0;
-    var sub = { q: v('q', 'ind') + v('q', 'rev'), write: v('write', 'team'), peer: v('peer', 'peer') + v('peer', 'rev'), duel: v('duel', 'ind') + v('duel', 'team') + v('duel', 'rev'), final: v('final', 'ind') + v('final', 'team') + v('final', 'rev') };
-    var tot = n1 * sub.q + (hasW ? sub.write + sub.peer : 0) + (hasD ? sub.duel : 0) + (hasF ? sub.final : 0);
-    qsa('.js-sub').forEach(function (e) { var k = e.dataset.kind; e.textContent = k === 'q' ? n1 + ' × ' + sub.q + 'с = ' + mmss(n1 * sub.q) : mmss(sub[k]); });
-    $('t_total').innerHTML = '<span>Сорилтын нийт хугацаа</span><b>≈ ' + mmss(tot) + '</b><small>1-р шат ' + n1 + ' асуулт · ' + (hasW ? '2-р шат ✓' : '2-р шат асуултгүй') + ' · ' + (hasD ? '3-р шат ✓' : '3-р шат асуултгүй') + ' · ' + (hasF ? '4-р шат ✓' : '4-р шат асуултгүй') + '</small>';
+    var sum = {}, cnt = {}, tot = 0; (ST.plan || []).forEach(function (p) { var x = (KINDS[p.kind] || []).reduce(function (y, ph) { return y + v(p.kind, ph); }, 0) + (p.long ? 20 : 0); sum[p.kind] = (sum[p.kind] || 0) + x; cnt[p.kind] = (cnt[p.kind] || 0) + 1; tot += x; });
+    qsa('.js-sub').forEach(function (e) { var k = e.dataset.kind; e.textContent = (cnt[k] > 1 ? cnt[k] + ' асуулт · ' : '') + mmss(sum[k] || 0); });
+    $('t_total').innerHTML = '<span>Сорилтын нийт хугацаа</span><b>≈ ' + mmss(tot) + '</b><small>' + (tot > 1200 ? '⚠ 20 минутаас хэтэрлээ' : '20 минутад багтана') + '</small>';
   };
   qsa('.tm_in').forEach(function (e) { e.addEventListener('input', calc); }); calc();
   var redraw = function () { m.dataset.drawn = ''; setTimeout(rSettings, 0); };
