@@ -31,7 +31,7 @@ function err(id, m) { var e = $(id); e.textContent = m || ''; e.classList.toggle
 var num = function (x) { x = +x || 0; return Math.round(x * 100) / 100; };
 var RL = { ok: '✅ Зөв', partial: '🟡 Хэсэгчлэн зөв', wrong: '❌ Буруу' };
 var PAL = ['pink', 'lilac', 'butter', 'mint', 'peach', 'sky'];
-function avatar(name, sz) { return '<span class="av" style="width:' + (sz || 26) + 'px;height:' + (sz || 26) + 'px"><img src="/img/' + pick('all', name) + '.png" alt="" loading="lazy"></span>'; }
+function avatar(name, sz) { return catImg(name, sz); } // сурагч бүрийн өөрийн муур (cats.js)
 function teamSt(t, w, cls) { return stk(TEAMIMG[t] || 'purple', w || 60, cls || ''); }
 function hm(ts) { var d = new Date(ts); return (d.getHours() < 10 ? '0' : '') + d.getHours() + ':' + (d.getMinutes() < 10 ? '0' : '') + d.getMinutes(); }
 
@@ -101,7 +101,7 @@ function drawPicker() {
   if (cur) {
     var q = pkNorm(PICK.q), list = cur.s.filter(function (x) { return !q || pkNorm(x.n).indexOf(q) >= 0; });
     h += '<div class="pkstep"><span class="pkn">2</span> Нэрээ дар</div><input id="pkQ" type="search" placeholder="🔎 Нэрээ хайх…" value="' + esc(PICK.q) + '" autocomplete="off">' +
-      '<div class="pknames">' + list.map(function (x) { var i = cur.s.indexOf(x); return '<button type="button" class="pkname" data-i="' + i + '">' + avatar(x.n, 26) + '<span class="pnm">' + esc(x.n) + '</span>' + (x.c !== cur.g ? '<small>' + esc(x.c) + '</small>' : '') + '</button>'; }).join('') + (list.length ? '' : '<p class="muted small">Олдсонгүй.</p>') + '</div>';
+      '<div class="pknames">' + list.map(function (x) { var i = cur.s.indexOf(x); return '<button type="button" class="pkname" data-i="' + i + '">' + avatar(x.n + ' · ' + x.c, 36) + '<span class="pnm">' + esc(x.n) + '</span>' + (x.c !== cur.g ? '<small>' + esc(x.c) + '</small>' : '') + '</button>'; }).join('') + (list.length ? '' : '<p class="muted small">Олдсонгүй.</p>') + '</div>';
   }
   h += '<p id="codeErr2" class="err hide" role="alert"></p><p class="center small mt8"><button type="button" class="btn ghost sm" id="pkManual">Нэр маань жагсаалтад алга — гараар бичих</button></p>';
   w.innerHTML = h;
@@ -198,7 +198,7 @@ var lastMe = '';
 function render() {
   if (!ST || !live) return;
   var s = ST, t = s.t, B = [];
-  var meH = teamSt(s.me.team, 26, 'mestk') + '<span class="men">' + esc(s.me.name) + '</span>';
+  var meH = catImg(s.me.name, 30, 'mestk') + '<span class="men">' + esc(s.me.name) + '</span>';
   if (meH !== lastMe) { $('meChip').innerHTML = meH; lastMe = meH; }
   if (t.phase === 'lobby') lobbyBlocks(B);
   else if (t.phase === 'done') doneBlocks(B);
@@ -212,13 +212,13 @@ function lobbyBlocks(B) {
   var s = ST, L = s.lobby || { joined: 0, total: 0, who: [] };
   B.push(['lhero', '<div class="card hero lobbyhero tint-pink">' +
     '<div class="flt f1">' + stk('egg', 70, 'float') + '</div><div class="flt f2">' + stk('bread', 76, 'float d1') + '</div><div class="flt f3">' + stk('tongue', 58, 'float d2') + '</div>' +
-    '<div class="hero-kicker">Сайн уу, ' + esc(s.me.name) + ' 👋</div><h2 class="lobbyt">Сорилт удахгүй эхэлнэ</h2>' +
+    '<div class="mycat">' + catImg(s.me.name, 112) + '<span class="pill white">Чиний муур 🐾</span></div><div class="hero-kicker">Сайн уу, ' + esc(s.me.name) + ' 👋</div><h2 class="lobbyt">Сорилт удахгүй эхэлнэ</h2>' +
     '<div class="cute" id="cuteLine">' + esc(CUTE.wait[UI.cuteI % CUTE.wait.length]) + '</div>' +
     '<p class="muted small">Багш удахгүй эхлүүлнэ 🌷 Энэ хуудсыг хаалгүй хүлээгээрэй — асуулт автоматаар гарч ирнэ.</p></div>']);
   var pct = L.total ? Math.round(L.joined / L.total * 100) : 0;
   B.push(['ljoin', '<div class="card"><div class="rowb"><h3>Анги цугларч байна</h3><span class="pill butter"><b>' + L.joined + '/' + L.total + '</b>&nbsp;орлоо</span></div>' +
     '<div class="progress big"><i style="width:' + pct + '%"></i></div>' +
-    '<div class="who">' + (L.who || []).map(function (w) { return '<span class="whoc' + (w.me ? ' me' : '') + '">' + avatar(w.name, 24) + esc(w.name) + '</span>'; }).join('') + '</div></div>']);
+    '<div class="who">' + (L.who || []).map(function (w) { return '<span class="whoc' + (w.me ? ' me' : '') + '">' + avatar(w.name, 30) + esc(w.name) + '</span>'; }).join('') + '</div></div>']);
   B.push(['lteam', teamCard()]);
   B.push(['lstages', stagesCard()]);
   B.push(['lswitch', '<p class="center small"><button type="button" class="btn ghost sm" data-act="switch">Нэр буруу сонгосон уу? Нэр солих</button></p>']);
@@ -233,7 +233,7 @@ function teamCard() {
     '<div class="k small muted">Миний баг</div><h3 class="tname">' + esc(s.me.teamName) + '</h3>' +
     (s.me.mission ? '<div class="mission">' + esc(s.me.mission) + '</div>' : '') + (s.me.focus ? '<p class="small muted">' + esc(s.me.focus) + '</p>' : '') +
     '<div class="small muted mt8">' + on + '/' + s.team.members.length + ' гишүүн холбогдсон</div>' +
-    '<div class="mems">' + s.team.members.map(function (m) { return '<span class="mem' + (m.online ? ' on' : '') + (m.me ? ' me' : '') + '"><span class="dot' + (m.online ? ' on' : '') + '"></span>' + esc(m.name) + (m.me ? ' (би)' : '') + '</span>'; }).join('') + '</div></div>';
+    '<div class="mems">' + s.team.members.map(function (m) { return '<span class="mem' + (m.online ? ' on' : '') + (m.me ? ' me' : '') + '"><span class="dot' + (m.online ? ' on' : '') + '"></span>' + catImg(m.name, 22) + esc(m.name) + (m.me ? ' (би)' : '') + '</span>'; }).join('') + '</div></div>';
 }
 var STAGECLS = ['', 'lilac', 'mint', 'butter', 'peach', 'sky'];
 function stagesCard() {
@@ -332,7 +332,7 @@ function gameCard() {
 }
 function waitCard(msg) { return '<div class="card center waitc">' + stk(pick('wait', msg), 90, 'float') + '<h3>' + esc(msg) + '</h3><p class="muted">' + esc(cutePick('wait', ST.t.stepId || 'w')) + '</p></div>'; }
 function teamMini() {
-  var s = ST; return '<div class="card tmini tm' + s.me.team + '">' + teamSt(s.me.team, 40) + '<div class="tmt"><b>' + esc(s.me.teamName) + '</b><div class="mems sm">' + s.team.members.map(function (m) { return '<span class="mem' + (m.online ? ' on' : '') + (m.me ? ' me' : '') + '"><span class="dot' + (m.online ? ' on' : '') + '"></span>' + esc(m.name) + '</span>'; }).join('') + '</div></div></div>';
+  var s = ST; return '<div class="card tmini tm' + s.me.team + '">' + teamSt(s.me.team, 40) + '<div class="tmt"><b>' + esc(s.me.teamName) + '</b><div class="mems sm">' + s.team.members.map(function (m) { return '<span class="mem' + (m.online ? ' on' : '') + (m.me ? ' me' : '') + '"><span class="dot' + (m.online ? ' on' : '') + '"></span>' + catImg(m.name, 22) + esc(m.name) + '</span>'; }).join('') + '</div></div></div>';
 }
 
 /* ----- асуулт ----- */
@@ -465,7 +465,7 @@ function funBlock(B, c) {
   var h = '<div class="card funcard' + (st.cur >= 3 ? ' hot' : '') + ' pop">';
   if (st.cur >= 2) h += '<div class="streak"><span class="fl">' + (st.cur >= 5 ? '👑' : '🔥') + '</span><div><b>' + st.cur + ' дараалан зөв!</b><div class="small muted">' + esc(STREAKMSG[Math.min(st.cur, 5)]) + (st.best > st.cur ? ' · Шилдэг цуваа: ' + st.best : '') + '</div></div></div>';
   else if (st.best >= 2) h += '<div class="small muted">Таны шилдэг цуваа: 🔥 ' + st.best + '</div>';
-  if (f.length) h += '<div class="fastw"><div class="k small muted">⚡ Хамгийн хурдан зөв хариулсан</div>' + f.map(function (x, i) { return '<div class="fastr' + (i === meFast ? ' me' : '') + '">' + medal[i] + ' ' + teamSt(x.team, 22) + '<span class="fn">' + esc(x.name) + (i === meFast ? ' (би!)' : '') + '</span><span class="fs">' + x.sec + 'с</span></div>'; }).join('') + '</div>';
+  if (f.length) h += '<div class="fastw"><div class="k small muted">⚡ Хамгийн хурдан зөв хариулсан</div>' + f.map(function (x, i) { return '<div class="fastr' + (i === meFast ? ' me' : '') + '">' + medal[i] + ' ' + catImg(x.key || x.name, 26) + '<span class="fn">' + esc(x.name) + (i === meFast ? ' (би!)' : '') + '</span><span class="fs">' + x.sec + 'с</span></div>'; }).join('') + '</div>';
   B.push(['fun', h + '</div>']);
   if (st.cur >= 3 && UI.fireAt !== c.stepId) { UI.fireAt = c.stepId; burst(st.cur >= 5 ? 60 : 30); }
 }
@@ -605,7 +605,7 @@ function teamRevBlocks(B, c, kind) {
 function doneBlocks(B) {
   var s = ST, board = (s.board || []).slice().sort(function (a, b) { return a.rank - b.rank || b.score - a.score; });
   var mine = board.filter(function (b) { return b.team === s.me.team; })[0] || {};
-  B.push(['dhero', '<div class="card hero center donehero tint-pink">' + '<div class="stkrow">' + stk('dance', 92, 'float') + stk(TEAMIMG[s.me.team] || 'purple', 80, 'float d1') + stk('tongue', 78, 'float d2') + '</div>' +
+  B.push(['dhero', '<div class="card hero center donehero tint-pink">' + '<div class="stkrow">' + catImg(s.me.name, 96, 'float') + stk(TEAMIMG[s.me.team] || 'purple', 80, 'float d1') + stk('tongue', 78, 'float d2') + '</div>' +
     '<h2>Сорилт дууслаа!</h2>' + (s.me.bonus ? '<div class="pill butter">🏆 Манай баг 1-р байр — хүн бүрт +' + num(s.me.bonus) + ' оноо!</div>' : '') + '<div class="cute">' + esc(cutePick('done', s.me.id)) + '</div><p class="muted">Манай баг <b>' + esc(s.me.teamName) + '</b> — <b>' + (mine.rank || '–') + '-р байр</b></p></div>']);
   var gm = s.game;
   if (gm && gm.mode !== 'classic') B.push(['dgame', '<div class="card tint-' + (gm.mode === 'virus' && !gm.dead ? 'peach' : 'mint') + '">' + gameBlock(gm, s.stages || [], s.me.team, 120) + '<p class="center"><b>' + (gm.mode === 'virus' ? (gm.dead ? 'Анги бүгдээрээ вирусыг яллаа! 🎉' : 'Вирус ' + gm.hp + '% амьтай үлдлээ. Дараагийн удаа заавал ялна 💪') : 'Аян дууслаа! Баг бүрийн туулсан зам 🗺') + '</b>' + (gm.me ? '<br><span class="small muted">Чиний нийт цохилт, алхам: ' + gm.me.hits + '</span>' : '') + '</p></div>']);

@@ -275,3 +275,6 @@ body{overflow-x:hidden}
 .stepper.n5{grid-template-columns:repeat(5,1fr)}.stepper.n5 .stn{font-size:.58rem;letter-spacing:-.02em;overflow-wrap:normal}
 .hud.compact .stepper .stn{display:none}.hud.compact .stepper .st{min-height:0;padding:4px}
 @media (max-width:480px){.stepper.n5 .st:not(.on) .stn{display:none}}
+
+.mycat{display:flex;flex-direction:column;align-items:center;gap:0;margin:6px 0 10px}.mycat .catav{border-width:5px}.mycat .pill{margin-top:-12px;position:relative}
+.mem .catav{margin:0 4px 0 0}

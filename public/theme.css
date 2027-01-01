@@ -133,3 +133,5 @@ table{border-collapse:collapse;width:100%}th,td{padding:10px 12px;border-bottom:
 .virus{animation:vwob 2.6s ease-in-out infinite;transform-origin:center}.virus.dead{animation:none;transform:rotate(-12deg)}@keyframes vwob{50%{transform:scale(1.05) rotate(4deg)}}
 .jmap{width:100%;height:auto;display:block;overflow:visible}
 @media (prefers-reduced-motion:reduce){.virus{animation:none}.hpbar>i{transition:none}}
+
+.catav{border-radius:50%;border:2px solid #fff;box-shadow:0 1px 4px rgba(90,68,114,.28);vertical-align:middle;flex:none;background:#fff;object-fit:cover}
