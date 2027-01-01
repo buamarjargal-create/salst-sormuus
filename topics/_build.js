@@ -5,7 +5,9 @@
 function conv(x) {
   const q = { type: x.t, text: x.q, difficulty: x.l || 2, concept: x.n || '', explanation: x.e || '', misconception: x.m || '', discussion: x.d || '' };
   if (x.why) q.askWhy = true; if (x.just) q.askJustify = true; if (x.g) q.graph = x.g;
-  if (x.t === 'mcq' || x.t === 'multi') { q.options = x.o; q.correct = x.c; }
+  if (x.t === 'mcq') { // зөв хариулт самбар дээр үргэлж «А» байхаас сэргийлж байрыг нь солино
+    const n = x.o.length, k = [...x.q].reduce((h, c) => (h * 31 + c.codePointAt(0)) >>> 0, 7) % n; q.options = x.o.map((_, i) => x.o[(i + k) % n]); q.correct = (x.c - k + n) % n; }
+  if (x.t === 'multi') { q.options = x.o; q.correct = x.c; }
   if (x.t === 'tf') q.correct = x.c;
   if (x.t === 'order') q.items = x.i;
   if (x.t === 'match') q.pairs = x.p.map(p => ({ l: p[0], r: p[1] }));

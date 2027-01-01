@@ -262,3 +262,16 @@ body{overflow-x:hidden}
 .pkname .pnm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pkname small{color:var(--ink2);font-weight:700;font-size:.7rem}
 .pkname:active{transform:scale(.97)}
 @media (max-width:520px){.pknames{grid-template-columns:1fr}.pkname .pnm{white-space:normal}}
+
+.rules{margin:8px 0;padding-left:0;list-style:none;display:grid;gap:6px}.rules li{background:#fff;border-radius:16px;padding:8px 12px;font-size:.92rem}
+.gamec{padding:14px 16px}.gline{margin-top:8px;font-weight:800;text-align:center}.hitc{animation:hitc .5s ease}@keyframes hitc{25%{transform:translateX(-6px)}50%{transform:translateX(6px)}75%{transform:translateX(-3px)}}
+.confrow{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}.confrow .btn{padding:10px 8px;font-size:1rem}
+.cardrow{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:4px 0 10px}
+.opt.gone{opacity:.4;text-decoration:line-through;cursor:default;pointer-events:none}
+.stagechip.s5{background:var(--sky-2)}.card.tint-sky{background:linear-gradient(160deg,#fff 0%,var(--sky-1) 100%)}
+@media (max-width:360px){.confrow{grid-template-columns:1fr}}
+@media (prefers-reduced-motion:reduce){.hitc{animation:none}}
+
+.stepper.n5{grid-template-columns:repeat(5,1fr)}.stepper.n5 .stn{font-size:.58rem;letter-spacing:-.02em;overflow-wrap:normal}
+.hud.compact .stepper .stn{display:none}.hud.compact .stepper .st{min-height:0;padding:4px}
+@media (max-width:480px){.stepper.n5 .st:not(.on) .stn{display:none}}

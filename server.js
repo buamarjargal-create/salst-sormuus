@@ -7,6 +7,7 @@ const QRCode = require('./lib/qr/QRCode'), QRL = require('./lib/qr/QRCode/QRErro
 function qrDataUrl(text) { const q = new QRCode(-1, QRL.M); q.addData(text); q.make(); const n = q.getModuleCount(), m = 4, sz = n + m * 2; let d = ''; for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) d += 'M' + (c + m) + ' ' + (r + m) + 'h1v1h-1z'; const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + sz + ' ' + sz + '" shape-rendering="crispEdges"><rect width="100%" height="100%" fill="#fff"/><path d="' + d + '" fill="#000"/></svg>'; return 'data:image/svg+xml;base64,' + Buffer.from(svg).toString('base64'); }
 const seed = require('./seed');
 const topicLib = require('./topics');
+const { MODES, EXTRAS, LONG_SEC, HOLD_SEC, MAX_HOLDS, FIRE_AT, clone } = require('./lib/modes');
 
 const PORT = +process.env.PORT || 3000;
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
@@ -54,8 +55,16 @@ function load() {
   if (!db.settings.gradeIndOnly) { db.settings.grade = { ind: 5, team: 0 }; db.settings.gradeIndOnly = true;
     const tm = db.settings.timing = db.settings.timing || {}; tm.final = Object.assign({ ind: 75 }, tm.final || {});
     const s4 = (db.settings.stages || [])[3]; if (s4) s4.desc = 'Эцсийн сорилт. Багийн хамгийн сул сэдвээс нэг асуулт гарна. Гишүүн бүр эхлээд өөрөө хариулна (энэ нь таны оноо), дараа нь багаараа ярилцаж нэг хариулт түгжинэ.'; save(true); }
+  ensureModes();
   const R0 = db.run; R0.revealed = R0.revealed || {}; R0.finalMap = R0.finalMap || {}; R0.script = R0.script || [];
 }
+// 20 минутын 3 горим: шинэ болон хуучин өгөгдөлд тохиргоог нөхнө
+function ensureModes() {
+  const s = db.settings; ['fixq', 'fixes', 'cards'].forEach(k => db[k] = db[k] || {});
+  s.extras = Object.assign({}, EXTRAS, s.extras || {}); s.modeTiming = s.modeTiming || {};
+  if (!MODES[s.mode]) { s.mode = 'virus'; s.timing = clone(MODES.virus.timing); }
+}
+function clearRunData() { db.answers = {}; db.tans = {}; db.pvotes = {}; db.ratings = {}; db.fixq = {}; db.fixes = {}; db.cards = {}; }
 let saveTimer = null;
 function save(sync) {
   const write = () => { saveTimer = null; try { const tmp = DB_FILE + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(db)); fs.renameSync(tmp, DB_FILE); } catch (e) { console.error('Хадгалах алдаа:', e.message); } };
@@ -130,23 +139,46 @@ function describeAnswer(q, a) {
 const sameAns = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 /* ------------------------------ script (шат, үе) ------------------------------ */
-const KINDS = { q: ['ind', 'rev'], write: ['team'], peer: ['peer', 'rev'], duel: ['ind', 'team', 'rev'], final: ['ind', 'team', 'rev'] };
+const KINDS = { q: ['ind', 'rev'], write: ['team'], peer: ['peer', 'rev'], duel: ['ind', 'team', 'rev'], final: ['ind', 'team', 'rev'], fix: ['ind', 'rev'] };
 const stageQs = st => db.questions.filter(q => q.active && q.stage === st).sort((a, b) => a.slot - b.slot || a.order - b.order);
-function buildScript() {
-  const sc = [];
-  stageQs(1).forEach(q => sc.push({ id: 'q:' + q.id, stage: 1, kind: 'q', qid: q.id }));
-  const w = stageQs(2)[0]; if (w) { sc.push({ id: 'w:' + w.id, stage: 2, kind: 'write', qid: w.id }); sc.push({ id: 'p:' + w.id, stage: 2, kind: 'peer', qid: w.id }); }
-  const d = stageQs(3); if (d.length) { const qids = {}; for (let t = 1; t <= 4; t++) { const q = d.find(x => x.team === t) || d.find(x => x.team === 0) || d[0]; qids[t] = q.id; } sc.push({ id: 'd', stage: 3, kind: 'duel', qids }); }
-  if (stageQs(4).length) sc.push({ id: 'f', stage: 4, kind: 'final', qids: {} });
+const modeId = () => MODES[S().mode] ? S().mode : 'virus';
+const extras = () => S().extras || EXTRAS;
+function buildScript(mode) {
+  mode = mode || modeId(); const sc = [], s1 = stageQs(1), s4 = stageQs(4);
+  const addQ = (q, stage) => sc.push({ id: 'q:' + q.id, stage, kind: 'q', qid: q.id });
+  const addDuel = stage => { const d = stageQs(3); if (!d.length) return; const qids = {}; for (let t = 1; t <= 4; t++) { const q = d.find(x => x.team === t) || d.find(x => x.team === 0) || d[0]; qids[t] = q.id; } sc.push({ id: 'd', stage, kind: 'duel', qids }); };
+  const addFix = stage => { if (extras().fix) sc.push({ id: 'x', stage, kind: 'fix' }); };
+  if (mode === 'virus') {
+    s1.slice(0, 4).forEach(q => addQ(q, 1)); s1.slice(4).forEach(q => addQ(q, 2)); addDuel(2); addFix(3);
+    s4.slice(0, 3).forEach((q, i) => sc.push({ id: 'b:' + (i + 1), stage: 4, kind: 'q', boss: i + 1, qid: q.id }));
+  } else if (mode === 'journey') {
+    const grp = q => q.type === 'order' ? 2 : q.type === 'match' ? 3 : 1;
+    [1, 2, 3].forEach(g => s1.filter(q => grp(q) === g).forEach(q => addQ(q, g))); addDuel(4);
+    if (s4.length) sc.push({ id: 'f', stage: 5, kind: 'final', qids: {} }); addFix(5);
+  } else {
+    s1.forEach(q => addQ(q, 1));
+    const w = stageQs(2)[0]; if (w) { sc.push({ id: 'w:' + w.id, stage: 2, kind: 'write', qid: w.id }); sc.push({ id: 'p:' + w.id, stage: 2, kind: 'peer', qid: w.id }); }
+    addDuel(3); if (s4.length) sc.push({ id: 'f', stage: 4, kind: 'final', qids: {} }); addFix(4);
+  }
   return sc;
 }
+const modeStages = mode => MODES[mode || modeId()].stages || S().stages;
+// хувийн хариулттай (оноотой) алхам: сурагч бүр өөрөө хариулна
+const isInd = st => st.kind === 'q' || st.kind === 'duel' || st.kind === 'final';
 const R = () => db.run;
 const curStep = () => R().phase === 'live' ? R().script[R().step] || null : null;
 const phName = () => { const st = curStep(); return st ? KINDS[st.kind][R().ph] : null; };
 const stepQid = (st, team) => st ? (st.qid || (st.qids && st.qids[team]) || null) : null;
 const curQ = team => { const st = curStep(); return st ? qById(stepQid(st, team)) : null; };
-const phDur = (st, ph) => ((S().timing[st.kind] || {})[ph] || 30);
-const stepLabel = st => { const q = st.qid ? qById(st.qid) : null; return st.kind === 'q' ? 'Асуулт ' + (stageQs(1).findIndex(x => x.id === st.qid) + 1) : st.kind === 'write' ? 'Багийн хариулт' : st.kind === 'peer' ? 'Шалгалт' : st.kind === 'duel' ? 'Тулаан' : 'Эцсийн сорил'; };
+const baseDur = (tm, st, ph) => { const q = st.kind === 'q' && ph === 'ind' ? qById(st.qid) : null; return ((tm[st.kind] || {})[ph] || 30) + (q && (q.type === 'order' || q.type === 'match') ? LONG_SEC : 0); };
+const phDur = (st, ph) => baseDur(S().timing, st, ph);
+const modeTimingOf = m => m === modeId() ? S().timing : (S().modeTiming[m] || MODES[m].timing);
+const estimate = m => buildScript(m).reduce((x, st) => x + KINDS[st.kind].reduce((y, ph) => y + baseDur(modeTimingOf(m), st, ph), 0), 0);
+// «+20 сек» карт хэрэглээд хараахан хариулаагүй сурагч байвал үе түр хүлээнэ
+const holdsOn = st => st ? Object.keys(db.cards).filter(id => { const c = db.cards[id]; return c.type === 'time' && c.stepId === st.id && !db.answers[akey(id, c.qid)]; }) : [];
+const holdActive = () => R().hold && phName() === 'ind' && holdsOn(curStep()).length > 0;
+const qSteps = () => (R().script || []).filter(x => x.kind === 'q');
+const stepLabel = st => st.kind === 'q' ? (st.boss ? 'Босс ' + st.boss : 'Асуулт ' + (((R().script || []).length ? qSteps() : buildScript().filter(x => x.kind === 'q')).findIndex(x => x.id === st.id) + 1)) : st.kind === 'write' ? 'Багийн хариулт' : st.kind === 'peer' ? 'Шалгалт' : st.kind === 'duel' ? 'Тулаан' : st.kind === 'fix' ? 'Алдаагаа засах' : 'Эцсийн сорил';
 function remainingMs() { const r = R(); if (r.paused) return r.pausedLeft; return r.endsAt ? Math.max(0, r.endsAt - now()) : 0; }
 const reviewTarget = team => (team % 4) + 1;       // баг t нь t+1-ийг шалгана
 const reviewerOf = team => ((team + 2) % 4) + 1;   // баг t-ийг шалгадаг баг
@@ -162,6 +194,22 @@ function assignFinal(st) {
   const pool = stageQs(4); if (!pool.length) return;
   for (let t = 1; t <= 4; t++) { const area = weakestArea(t); const q = pool.find(x => x.area === area) || pool.find(x => x.area === t) || pool[0]; st.qids[t] = q.id; st['area' + t] = area; }
 }
+function assignBoss() { // ангийн хамгийн сул 3 сэдэв
+  const pool = stageQs(4), acc = {}; Object.values(db.answers).forEach(a => { const q = qById(a.qid); if (!q || !q.area || a.ok === null) return; const x = acc[q.area] = acc[q.area] || [0, 0]; x[1]++; if (a.ok === true) x[0]++; });
+  const v = q => acc[q.area] ? acc[q.area][0] / acc[q.area][1] : 1; const top = pool.map((q, i) => [v(q), i, q]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).slice(0, 3);
+  R().script.filter(x => x.boss).forEach((st, i) => { if (top[i] && !R().revealed[st.id]) st.qid = top[i][2].id; });
+}
+// Алдаагаа засах: сурагчийн нэг алдсан (эсвэл алгассан) асуулттай төстэй асуулт. Алдаагүй бол нэмэлт цохилт (оноонд нөлөөгүй).
+function fixFor(sid) {
+  if (db.fixq[sid]) return db.fixq[sid]; const s = stu(sid); if (!s) return null; const sc = R().script || [], at = sc.findIndex(x => x.kind === 'fix'); if (at < 0) return null;
+  const mine = sc.map(st => isInd(st) ? stepQid(st, s.team) : null), before = mine.slice(0, at).filter(Boolean);
+  const wrong = before.filter(id => (db.answers[akey(sid, id)] || {}).ok === false), sure = wrong.filter(id => db.answers[akey(sid, id)].conf === 'sure'), miss = before.filter(id => !db.answers[akey(sid, id)]);
+  const from = sure[0] || wrong[0] || miss[0] || null, fq = from && qById(from);
+  const pool = db.questions.filter(q => q.active && q.type !== 'short' && !mine.includes(q.id) && !db.answers[akey(sid, q.id)]);
+  const ord = pool.filter(q => q.stage === 0).concat(pool.filter(q => q.stage !== 0));
+  const pickQ = fq ? (ord.find(q => q.area === fq.area) || fq) : (ord.length ? ord[hashSeed(sid) % Math.max(1, pool.filter(q => q.stage === 0).length || ord.length)] : null);
+  if (!pickQ) return null; return db.fixq[sid] = { from, qid: pickQ.id, free: !from };
+}
 function lockTeamAnswers(st) { // 'team' үе дуусахад багийн хариултуудыг түгжинэ
   for (let t = 1; t <= 4; t++) {
     const qid = stepQid(st, t); const q = qById(qid); if (!q) continue; const key = t + '|' + qid; let ta = db.tans[key];
@@ -176,12 +224,13 @@ function lockTeamAnswers(st) { // 'team' үе дуусахад багийн ха
 }
 function enterPhase() {
   const r = R(), st = curStep(); if (!st) return; const ph = KINDS[st.kind][r.ph];
-  r.paused = false; r.locked = false; r.endsAt = now() + phDur(st, ph) * 1000; r.phStart = now(); // шинэ үе бүр түгжээгүй эхэлнэ
+  r.paused = false; r.locked = false; r.hold = false; if (st.boss === 1 && r.ph === 0) assignBoss(); r.endsAt = now() + phDur(st, ph) * 1000; r.phStart = now(); // шинэ үе бүр түгжээгүй эхэлнэ
   if (st.kind === 'final' && r.ph === 0) assignFinal(st);
+  if (st.kind === 'fix' && r.ph === 0) db.students.forEach(s => fixFor(s.id));
   if (ph === 'rev') { r.revealed[st.id] = true; feed('📣 Үр дүн: ' + stageName(st.stage) + ' · ' + stepLabel(st), 'sys'); }
   else feed('▶ ' + stageName(st.stage) + ' · ' + stepLabel(st) + (ph === 'team' ? ' (багийн хэлэлцүүлэг)' : ''), 'sys');
 }
-const stageName = n => ((S().stages[n - 1] || {}).name || ('Шат ' + n));
+const stageName = n => ((modeStages()[n - 1] || {}).name || ('Шат ' + n));
 function endPhase() { const st = curStep(); if (!st) return; if (KINDS[st.kind][R().ph] === 'team') lockTeamAnswers(st); }
 function finish() { const r = R(); endPhase(); r.phase = 'done'; r.endsAt = null; r.paused = false; r.finishedAt = now(); r.script.forEach(s => r.revealed[s.id] = true); feed('🏁 Сорилт дууслаа. Эцсийн дүн гарлаа.', 'sys'); backup('done'); }
 function advance() {
@@ -189,9 +238,9 @@ function advance() {
   if (r.ph + 1 < KINDS[st.kind].length) { r.ph++; } else { r.step++; r.ph = 0; if (r.step >= r.script.length) return finish(); }
   enterPhase();
 }
-function startRun() { const r = R(); r.script = buildScript(); if (!r.script.length) return false; r.phase = 'live'; r.step = 0; r.ph = 0; r.locked = false; r.revealed = {}; r.finalMap = {}; r.startedAt = now(); enterPhase(); return true; }
+function startRun() { const r = R(); r.script = buildScript(); if (!r.script.length) return false; r.phase = 'live'; r.step = 0; r.ph = 0; r.locked = false; r.revealed = {}; r.finalMap = {}; r.holdN = 0; db.fixq = {}; db.fixes = {}; db.cards = {}; r.startedAt = now(); enterPhase(); return true; }
 const GRACE_MS = 1500; // сүүлийн секундэд илгээсэн хариулт сервер дээр хүрэх хугацаа
-function tick() { const r = R(); if (r.phase !== 'live' || r.paused || !r.endsAt) return false; if (now() < r.endsAt + (phName() === 'rev' ? 0 : GRACE_MS)) return false; if (!S().autoAdvance && phName() === 'rev') return false; advance(); save(); return true; }
+function tick() { const r = R(); if (r.phase !== 'live' || r.paused || !r.endsAt) return false; if (now() < r.endsAt + (phName() === 'rev' ? 0 : GRACE_MS) + (holdActive() ? HOLD_SEC * 1000 : 0)) return false; if (!S().autoAdvance && phName() === 'rev') return false; advance(); save(); return true; }
 
 /* ------------------------------ scoring ------------------------------ */
 const akey = (sid, qid) => sid + '|' + qid;
@@ -230,12 +279,14 @@ function scaledScoring() { const F = factors(), sc = S().scoring; return { ind: 
 function computeScores(onlyRevealed) {
   const r = R(), sc = r.script || [], done = r.phase === 'done', F = factors();
   const revQ = new Set(); sc.forEach(st => { if (done || r.revealed[st.id]) { if (st.qid) revQ.add(st.qid); if (st.qids) Object.values(st.qids).forEach(x => revQ.add(x)); } });
-  const per = {}; db.students.forEach(s => per[s.id] = { score: 0, ind: 0, peer: 0, adj: 0, correct: 0, graded: 0, answers: 0, ms: 0, msN: 0, byStage: [0, 0, 0, 0, 0] });
+  const per = {}; db.students.forEach(s => per[s.id] = { score: 0, ind: 0, peer: 0, adj: 0, correct: 0, graded: 0, answers: 0, ms: 0, msN: 0, fix: 0, byStage: [0, 0, 0, 0, 0, 0] });
   Object.values(db.answers).forEach(a => {
     const q = qById(a.qid), p = per[a.sid]; if (!q || !p) return; if (onlyRevealed && !revQ.has(a.qid)) return;
     p.answers++; if (a.ok !== null) { p.graded++; if (a.ok === true) p.correct++; }
     const pts = (a.pts || 0) + (a.bonus || 0); p.ind += pts; const st = stageOfStep(sc, a.qid); if (st) p.byStage[st.stage] += pts; if (a.ms) { p.ms += a.ms; p.msN++; }
   });
+  const fx = sc.find(x => x.kind === 'fix'); // алдаагаа зассан: хагас оноо буцна
+  if (fx && (!onlyRevealed || done || r.revealed[fx.id])) Object.values(db.fixes).forEach(f => { const p = per[f.sid]; if (!p || !f.ok || f.free) return; const h = S().scoring.ind / 2; p.ind += h; p.fix = h; p.byStage[fx.stage] += h; });
   const tp = teamPoints(onlyRevealed); const team5 = {};
   for (let t = 1; t <= 4; t++) team5[t] = clamp(tp[t].byStage.reduce((x, y) => x + y, 0) * F.fT + adj5(db.teamAdjust[t], F.fT), 0, F.g.team);
   db.students.forEach(s => { const p = per[s.id], pp = peerPoints(s.id, onlyRevealed); p.peer = pp; p.byStage[2] += pp;
@@ -245,7 +296,7 @@ function computeScores(onlyRevealed) {
   return per;
 }
 function teamPoints(onlyRevealed) { // багийн оноо (дотоод нэгжээр; нэг баг = нэг хариулт)
-  const r = R(), sc = r.script || [], done = r.phase === 'done'; const tp = {}; for (let t = 1; t <= 4; t++) tp[t] = { byStage: [0, 0, 0, 0, 0], items: [] };
+  const r = R(), sc = r.script || [], done = r.phase === 'done'; const tp = {}; for (let t = 1; t <= 4; t++) tp[t] = { byStage: [0, 0, 0, 0, 0, 0], items: [] };
   const sco = S().scoring;
   sc.forEach(st => {
     const shown = done || r.revealed[st.id]; if (!shown && onlyRevealed) return;
@@ -262,11 +313,11 @@ function teamPoints(onlyRevealed) { // багийн оноо (дотоод нэ�
 function teamStats(onlyRevealed) { // бүх тоо 5 онооны хуваарьт
   const per = computeScores(onlyRevealed), tp = teamPoints(true), F = factors(), sumMode = S().scoreMode === 'sum', rows = [];
   for (let t = 1; t <= 4; t++) {
-    const mem = members(t); let sum = 0, correct = 0, graded = 0, answers = 0, ms = 0, msN = 0; const bs = [0, 0, 0, 0, 0];
-    mem.forEach(m => { const p = per[m.id]; sum += p.ind5; correct += p.correct; graded += p.graded; answers += p.answers; ms += p.ms; msN += p.msN; for (let k = 1; k <= 4; k++) bs[k] += p.byStage[k]; });
+    const mem = members(t); let sum = 0, correct = 0, graded = 0, answers = 0, ms = 0, msN = 0; const bs = [0, 0, 0, 0, 0, 0];
+    mem.forEach(m => { const p = per[m.id]; sum += p.ind5; correct += p.correct; graded += p.graded; answers += p.answers; ms += p.ms; msN += p.msN; for (let k = 1; k <= 5; k++) bs[k] += p.byStage[k]; });
     const n = mem.length || 1, avg = mem.length ? sum / mem.length : 0;
     const teamP = clamp(tp[t].byStage.reduce((x, y) => x + y, 0) * F.fT + adj5(db.teamAdjust[t], F.fT), 0, F.g.team);
-    const stageVals = [0, 1, 2, 3, 4].map(k => k === 0 ? 0 : r2((sumMode ? bs[k] : bs[k] / n) * F.fI + tp[t].byStage[k] * F.fT));
+    const stageVals = [0, 1, 2, 3, 4, 5].map(k => k === 0 ? 0 : r2((sumMode ? bs[k] : bs[k] / n) * F.fI + tp[t].byStage[k] * F.fT));
     rows.push({ team: t, name: teamName(t), mission: (S().teams[t - 1] || {}).mission || '', members: mem.length, sum: r2(sum), avg: r2(avg), teamPts: r2(teamP), score: r2((sumMode ? sum : avg) + teamP), stages: stageVals, correct, graded, answers, accuracy: graded ? Math.round(correct / graded * 100) : 0, avgSec: msN ? Math.round(ms / msN / 1000) : 0 });
   }
   const sorted = [...rows].sort((a, b) => b.score - a.score || b.teamPts - a.teamPts); sorted.forEach((r, i) => r.rank = i + 1);
@@ -281,28 +332,63 @@ function qDist(q) {
   return o;
 }
 
+/* ------------------------------ тоглоомын байдал (5 оноонд нөлөөлөхгүй) ------------------------------ */
+function gameView() { // зөвхөн үр дүн нь гарсан алхмаар: зөв хариултыг урьдчилж задлахгүй
+  const r = R(), sc = r.script || [], done = r.phase === 'done', shown = st => done || !!r.revealed[st.id], fireOn = extras().fire;
+  const steps = sc.filter(st => isInd(st) || st.kind === 'fix'); const T4 = [1, 2, 3, 4].map(t => ({ team: t, hits: 0, boss: 0, way: 0, fire: 0 })); const per = {}; let active = 0;
+  const did = new Set(Object.values(db.answers).map(a => a.sid)); const act = db.students.filter(s => online(s.id) || did.has(s.id));
+  act.forEach(s => { active++; per[s.id] = { hits: 0, last: 0, streak: 0 }; });
+  steps.forEach(st => {
+    if (!shown(st)) return;
+    T4.forEach(tr => {
+      const mem = act.filter(s => s.team === tr.team); let got = 0;
+      mem.forEach(s => { const p = per[s.id]; p.last = 0; const a = st.kind === 'fix' ? db.fixes[s.id] : db.answers[akey(s.id, stepQid(st, s.team))]; const ok = !!a && a.ok === true;
+        if (st.kind !== 'fix') p.streak = ok ? p.streak + 1 : 0; if (!ok) return; const pow = fireOn && st.kind !== 'fix' && p.streak >= FIRE_AT ? 2 : 1; p.last = pow; p.hits += pow; tr.hits += pow; got += pow === 2 ? 1.25 : 1; });
+      if (st.boss) tr.boss += mem.reduce((x, s) => x + per[s.id].last, 0);
+      let share = mem.length ? Math.min(1, got / mem.length) : 0;
+      if (st.kind === 'duel' || st.kind === 'final') { const ok = (db.tans[tr.team + '|' + stepQid(st, tr.team)] || {}).ok === true; if (ok) tr.hits += Math.ceil(mem.length / 3); share = share * 0.6 + (ok ? 0.4 : 0); }
+      tr.way += share;
+    });
+  });
+  act.forEach(s => { if (fireOn && per[s.id].streak >= FIRE_AT) T4[s.team - 1].fire++; });
+  // Боссоос өмнө вирус дор хаяж 25% амьтай үлдэнэ: эцсийн шат үргэлж утга учиртай байна.
+  const bossN = steps.filter(x => x.boss).length, preN = steps.length - bossN, sum = k => T4.reduce((x, y) => x + y[k], 0), n = Math.max(1, active);
+  const bossHits = sum('boss'), preHits = sum('hits') - bossHits, preDmg = Math.min(bossN ? 75 : 100, preHits / (n * Math.max(1, preN)) * (bossN ? 68 : 120)), hp = Math.max(0, Math.round(100 - preDmg - (bossN ? bossHits / (n * bossN) * 60 : 0)));
+  T4.forEach(x => { x.pos = steps.length ? Math.round(x.way / steps.length * 100) : 0; x.name = teamName(x.team); delete x.way; delete x.boss; });
+  return { mode: modeId(), per, teams: T4, hp, dead: active > 0 && hp <= 0 };
+}
+const gamePub = g => ({ mode: g.mode, teams: g.teams, hp: g.hp, dead: g.dead });
+// Итгэлтэй атлаа буруу: багшид зориулсан түгээмэл буруу ойлголтын жагсаалт
+function confData() {
+  const o = {}; Object.values(db.answers).forEach(a => { if (!a.conf) return; const x = o[a.qid] = o[a.qid] || { qid: a.qid, sureWrong: [], sureOk: 0, unsureOk: 0, unsureWrong: 0 }; const s = stu(a.sid);
+    if (a.conf === 'sure') { if (a.ok === true) x.sureOk++; else x.sureWrong.push(s ? (s.nm || s.name) : '?'); } else if (a.ok === true) x.unsureOk++; else x.unsureWrong++; });
+  return Object.values(o).map(x => { const q = qById(x.qid) || {}; return Object.assign(x, { text: q.text || '', concept: q.concept || '', misconception: q.misconception || '' }); }).sort((a, b) => b.sureWrong.length - a.sureWrong.length);
+}
+function modesView() { return Object.keys(MODES).map(k => { const m = MODES[k]; return { id: k, icon: m.icon, name: m.name, short: m.short, sec: estimate(k), on: k === modeId(), stages: modeStages(k).map(x => ({ id: x.id, icon: x.icon, name: x.name })) }; }); }
+
 /* ------------------------------ chat ------------------------------ */
 function chatPush(team, msg) { const arr = db.chat[team] = db.chat[team] || []; arr.push(msg); if (arr.length > 300) arr.splice(0, arr.length - 300); }
 
 /* ------------------------------ state views ------------------------------ */
-function timerView() {
-  const r = R(), st = curStep(), ph = phName();
-  return { phase: r.phase, step: r.step, stepCount: (r.script || []).length, stepId: st ? st.id : null, stage: st ? st.stage : 0, kind: st ? st.kind : null, ph, phIndex: r.ph, phCount: st ? KINDS[st.kind].length : 0,
-    endsAt: r.endsAt, paused: r.paused, left: remainingMs(), now: now(), locked: r.locked, totalSec: st ? phDur(st, ph) : 0 };
+function timerView(s) {
+  const r = R(), st = curStep(), ph = phName(), hold = holdActive(), mineHold = !!(s && hold && holdsOn(st).includes(s.id)), ex = mineHold || (!s && hold) ? HOLD_SEC : 0;
+  return { phase: r.phase, mode: modeId(), stageCount: modeStages().length, step: r.step, stepCount: (r.script || []).length, stepId: st ? st.id : null, stage: st ? st.stage : 0, kind: st ? st.kind : null, boss: st ? st.boss || 0 : 0, ph, phIndex: r.ph, phCount: st ? KINDS[st.kind].length : 0,
+    endsAt: r.endsAt ? r.endsAt + ex * 1000 : r.endsAt, paused: r.paused, left: remainingMs() + (r.endsAt ? ex * 1000 : 0), now: now(), locked: r.locked, hold, totalSec: st ? phDur(st, ph) + ex : 0 };
 }
 const scriptView = () => (R().script || []).map(st => ({ id: st.id, stage: st.stage, kind: st.kind, label: stepLabel(st), revealed: !!R().revealed[st.id] || R().phase === 'done' }));
-const stagesView = () => S().stages.map(s => ({ id: s.id, icon: s.icon, name: s.name, title: s.title, desc: s.desc }));
+const stagesView = () => modeStages().map(s => ({ id: s.id, icon: s.icon, name: s.name, title: s.title, desc: s.desc }));
 const teamAnsView = (team, qid) => { const ta = db.tans[team + '|' + qid]; if (!ta) return null; const q = qById(qid); return { text: q && q.type === 'short' ? ta.ans.text : null, ans: ta.ans, desc: q ? describeAnswer(q, ta.ans) : '', by: ta.byName || '', locked: !!ta.locked, auto: !!ta.auto, ok: ta.ok === undefined ? null : ta.ok, t: ta.t }; };
 function teamPicks(team, qid) { const q = qById(qid); return members(team).map(m => { const a = db.answers[akey(m.id, qid)]; return { name: m.name, answered: !!a, ans: a ? a.ans : null, desc: a && q ? describeAnswer(q, a.ans) : '' }; }); }
 function curView(s) {
   const r = R(), st = curStep(), ph = phName(); if (!st) return null; const team = s.team;
-  const base = { stepId: st.id, stage: st.stage, kind: st.kind, ph, qn: st.kind === 'q' ? stageQs(1).findIndex(x => x.id === st.qid) + 1 : 0, qTotal: stageQs(1).length };
+  const base = { stepId: st.id, stage: st.stage, kind: st.kind, ph, boss: st.boss || 0, qn: st.kind === 'q' ? qSteps().findIndex(x => x.id === st.id) + 1 : 0, qTotal: qSteps().length };
   if (st.kind === 'q' || st.kind === 'duel' || st.kind === 'final') {
     const qid = stepQid(st, team), q = qById(qid); if (!q) return base;
     const teamPhase = ph === 'team' || (ph === 'rev' && st.kind !== 'q');
     base.q = publicQ(q, teamPhase && st.kind !== 'q' ? 'T' + team : s.id);
     if (st.kind === 'final') { base.area = st['area' + team] || team; base.areaName = S().areas[base.area] || ''; }
-    const a = db.answers[akey(s.id, qid)]; base.answered = !!a; if (a) base.myAnswer = a.ans;
+    const a = db.answers[akey(s.id, qid)]; base.answered = !!a; if (a) { base.myAnswer = a.ans; base.conf = a.conf || null; }
+    if (ph === 'ind') base.card = cardView(s, st, q);
     if (st.kind !== 'q' && ph !== 'ind') { base.tans = teamAnsView(team, qid); }
     if ((st.kind === 'duel' || st.kind === 'final') && ph !== 'ind') base.picks = teamPicks(team, qid);
     if (ph === 'rev') {
@@ -314,6 +400,11 @@ function curView(s) {
       if (st.kind !== 'q') base.tans = teamAnsView(team, qid);
     }
     if (ph === 'ind' || ph === 'team') { const mem = members(team); base.teamAnswered = mem.filter(m => db.answers[akey(m.id, qid)]).length; base.teamSize = mem.length; }
+  } else if (st.kind === 'fix') {
+    const f = fixFor(s.id), q = f && qById(f.qid); if (!q) return base; const src = f.from ? qById(f.from) : null, a = db.fixes[s.id];
+    base.q = publicQ(q, s.id + 'fix'); base.fix = { free: f.free, same: f.from === f.qid, text: src ? src.text : '', concept: src ? src.concept : '', half: r2(S().scoring.ind / 2 * factors().fI) };
+    base.answered = !!a; if (a) base.myAnswer = a.ans; const mem = members(team); base.teamAnswered = mem.filter(m => db.fixes[m.id]).length; base.teamSize = mem.length;
+    if (ph === 'rev') { base.reveal = revealQ(q); base.result = a ? { ok: a.ok, pts: a.ok && !f.free ? base.fix.half : 0 } : { ok: false, pts: 0, none: true }; base.fixed = { okN: Object.values(db.fixes).filter(x => x.ok && !x.free).length, of: Object.values(db.fixq).filter(x => !x.free).length }; }
   } else if (st.kind === 'write') {
     const q = qById(st.qid); if (!q) return base; base.q = publicQ(q, s.id); base.tans = teamAnsView(team, st.qid);
   } else if (st.kind === 'peer') {
@@ -329,6 +420,10 @@ function curView(s) {
   }
   return base;
 }
+function cardView(s, st, q) { // сурагч бүрт нэг сорилд нэг карт
+  if (!extras().card) return null; const c = db.cards[s.id]; const here = c && c.stepId === st.id;
+  return { left: !c, used: c ? c.type : null, here: !!here, hide: here && c.type === 'half' ? c.hide : [], canHalf: q.type === 'mcq' && q.options.length >= 4, canTime: !!R().hold || (R().holdN || 0) < MAX_HOLDS };
+}
 // Сорилт дуусахад 1-р байрын багийн (тэнцсэн бол бүх 1-р байрын) гишүүн бүрт нэмэх оноо
 const winBonus = () => { const v = S().winBonus; return v === undefined ? 1 : v; };
 function bonusMap(teams) { const m = {}; if (R().phase !== 'done' || !winBonus()) return m; const win = new Set(teams.filter(t => t.rank === 1 && t.members > 0).map(t => t.team)); db.students.forEach(s => { if (win.has(s.team)) m[s.id] = winBonus(); }); return m; }
@@ -336,10 +431,11 @@ function bonusMap(teams) { const m = {}; if (R().phase !== 'done' || !winBonus()
 function fastest(qid, n) { return Object.values(db.answers).filter(a => a.qid === qid && a.ok === true && a.ms).sort((a, b) => a.ms - b.ms).slice(0, n || 3).map(a => { const s = stu(a.sid); return s ? { name: s.nm || s.name, team: s.team, sec: Math.round(a.ms / 100) / 10 } : null; }).filter(Boolean); }
 // 🔥 Дараалсан зөв хариултын цуваа (үр дүн нь гарсан хувийн асуултуудаар)
 function streakOf(sid) { const r = R(); let cur = 0, best = 0; (r.script || []).forEach(st => { if (!(r.revealed[st.id] || r.phase === 'done')) return; if (!['q', 'duel', 'final'].includes(st.kind)) return; const s0 = stu(sid); const qid = stepQid(st, s0 ? s0.team : 1); const a = db.answers[akey(sid, qid)]; if (a && a.ok === true) { cur++; if (cur > best) best = cur; } else cur = 0; }); return { cur, best }; }
-function studentView(s) {
-  const r = R(), tv = timerView(), per = computeScores(true), teams = teamStats(true), mine = per[s.id], myTeam = teams[s.team - 1], bonus = bonusMap(teams)[s.id] || 0;
-  const out = { t: tv, script: scriptView(), stages: stagesView(),
-    me: { id: s.id, name: s.name, team: s.team, teamName: teamName(s.team), mission: (S().teams[s.team - 1] || {}).mission || '', focus: (S().teams[s.team - 1] || {}).focus || '', score: r2(mine.total5 + bonus), ind: mine.ind5, bonus, peer: r2(mine.peer * factors().fI), correct: mine.correct, answers: mine.answers,
+function studentView(s, g) {
+  g = g || gameView(); const r = R(), tv = timerView(s), per = computeScores(true), teams = teamStats(true), mine = per[s.id], myTeam = teams[s.team - 1], bonus = bonusMap(teams)[s.id] || 0;
+  const gp = g.per[s.id] || { hits: 0, last: 0, streak: 0 };
+  const out = { t: tv, script: scriptView(), stages: stagesView(), game: Object.assign(gamePub(g), { me: gp }), mode: { id: modeId(), name: MODES[modeId()].name, icon: MODES[modeId()].icon, short: MODES[modeId()].short }, extras: extras(),
+    me: { id: s.id, name: s.name, team: s.team, teamName: teamName(s.team), mission: (S().teams[s.team - 1] || {}).mission || '', focus: (S().teams[s.team - 1] || {}).focus || '', score: r2(mine.total5 + bonus), ind: mine.ind5, bonus, peer: r2(mine.peer * factors().fI), correct: mine.correct, answers: mine.answers, fix: r2(mine.fix * factors().fI),
       g: { indGot: mine.ind5, indMax: gradeCfg().ind, bonus, winBonus: winBonus(), teamGot: mine.team5, teamMax: gradeCfg().team, total: r2(mine.total5 + bonus), max: r2(gradeCfg().ind + gradeCfg().team) } },
     team: { rank: myTeam.rank, avg: myTeam.avg, sum: myTeam.sum, score: myTeam.score, teamPts: myTeam.teamPts, members: members(s.team).map(x => ({ id: x.id, name: x.name, online: online(x.id), me: x.id === s.id })) },
     cls: { name: S().className, topic: S().topic, mode: S().scoreMode }, scoring: scaledScoring(), chatOn: S().chatOn && !r.chatOff,
@@ -349,7 +445,7 @@ function studentView(s) {
   if (r.phase === 'done') {
     out.board = teams.map(t => ({ team: t.team, name: t.name, score: t.score, rank: t.rank, stages: t.stages, members: t.members, teamPts: t.teamPts, avg: t.avg, accuracy: t.accuracy, avgSec: t.avgSec }));
     out.charts = chartData(s);
-    out.all = r.script.filter(x => x.kind === 'q' || x.kind === 'duel' || x.kind === 'final').map(x => { const qid = stepQid(x, s.team); const q = qById(qid); const a = db.answers[akey(s.id, qid)]; return q ? { id: q.id, stage: x.stage, text: q.text, ok: a ? a.ok : false, pts: a ? r2(((a.pts || 0) + (a.bonus || 0)) * factors().fI) : 0, none: !a } : null; }).filter(Boolean);
+    out.all = r.script.filter(x => x.kind === 'q' || x.kind === 'duel' || x.kind === 'final').map(x => { const qid = stepQid(x, s.team); const q = qById(qid); const a = db.answers[akey(s.id, qid)]; return q ? { id: q.id, stage: x.stage, text: q.text, conf: a ? a.conf || null : null, ok: a ? a.ok : false, pts: a ? r2(((a.pts || 0) + (a.bonus || 0)) * factors().fI) : 0, none: !a } : null; }).filter(Boolean);
   }
   return out;
 }
@@ -371,29 +467,31 @@ function teacherView() {
     live = { stepId: st.id, kind: st.kind, ph, teams: [] };
     for (let t = 1; t <= 4; t++) {
       const qid = stepQid(st, t); const q = qById(qid); const mem = members(t);
-      const row = { team: t, qid, qtext: q ? q.text : '', members: mem.map(m => ({ id: m.id, name: m.name, online: online(m.id), answered: st.kind === 'peer' ? !!db.pvotes[m.id + '|' + reviewTarget(t)] : !!db.answers[akey(m.id, qid)] })) };
+      const row = { team: t, qid, qtext: q ? q.text : '', members: mem.map(m => ({ id: m.id, name: m.name, online: online(m.id), answered: st.kind === 'peer' ? !!db.pvotes[m.id + '|' + reviewTarget(t)] : st.kind === 'fix' ? !!db.fixes[m.id] : !!db.answers[akey(m.id, qid)] })) };
       if (st.kind === 'q') { const okN = mem.filter(m => (db.answers[akey(m.id, qid)] || {}).ok === true).length; row.okN = okN; row.of = mem.length; row.ok = mem.length > 0 && okN * 2 > mem.length; }
-      if (st.kind !== 'q') row.tans = teamAnsView(t, qid);
+      if (st.kind === 'fix') { row.fixOk = ph === 'rev' ? mem.filter(m => (db.fixes[m.id] || {}).ok).length : null; }
+      else if (st.kind !== 'q') row.tans = teamAnsView(t, qid);
       if (st.kind === 'peer') { row.target = reviewTarget(t); row.rating = ratingTruth(t); row.manual = db.ratings[t] || null; }
       if (st.kind === 'final') row.area = st['area' + t] || t;
       live.teams.push(row);
     }
   }
-  const out = { t: timerView(), script: scriptView(), stages: stagesView(), settings: publicSettings(), students: stuRows, teams, questions: db.questions, qstats, feed: db.feed.slice(-60), present: db.present, live,
+  const out = { t: timerView(), script: scriptView(), stages: stagesView(), game: gamePub(gameView()), modes: modesView(), conf: extras().conf ? confData() : [], cards: { used: Object.keys(db.cards).length, hold: R().holdN || 0 }, plan: buildScript().map(st => ({ stage: st.stage, kind: st.kind, boss: st.boss || 0, label: stepLabel(st), long: st.kind === 'q' && ['order', 'match'].includes((qById(st.qid) || {}).type) })), settings: publicSettings(), students: stuRows, teams, questions: db.questions, qstats, feed: db.feed.slice(-60), present: db.present, live,
     roster: db.roster ? { v: db.roster.v, classes: db.roster.classes.length, students: db.roster.classes.reduce((x, c) => x + c.s.length, 0) } : null,
     run: { phase: r.phase, startedAt: r.startedAt || null, finishedAt: r.finishedAt || null }, winBonus: winBonus(), grade5: scaledScoring(), onlineCount: stuRows.filter(x => x.online).length, total: stuRows.length, tunnel: TUN, siteUrl: SITE_URL, firstPw: !!S().pwInitial, join: joinInfo(), code: S().code, chat: db.chat, chatOff: !!r.chatOff, pics: listPics(), charts: chartData(null) };
   // 2-р шатны багийн хариултууд (үнэлгээ хийх)
-  const w = r.script.find(x => x.kind === 'write') || (stageQs(2)[0] ? { qid: stageQs(2)[0].id } : null);
+  const w = r.script.find(x => x.kind === 'write') || (modeId() === 'classic' && stageQs(2)[0] ? { qid: stageQs(2)[0].id } : null);
   if (w) { const q = qById(w.qid); out.writeAnswers = [1, 2, 3, 4].map(t => ({ team: t, ans: teamAnsView(t, w.qid), rating: ratingTruth(t), manual: db.ratings[t] || null, auto: q && db.tans[t + '|' + w.qid] ? autoRate(q, db.tans[t + '|' + w.qid].ans.text) : null })); out.writeQ = { id: q.id, text: q.text, model: q.explanation, keywords: q.keywords || null }; }
   return out;
 }
 function publicSettings() { const s = Object.assign({}, S()); delete s.teacherHash; delete s.teacherSalt; return s; }
 function projectorView() {
-  const r = R(), tv = timerView(); const out = { t: tv, cls: { name: S().className, topic: S().topic }, stages: stagesView(), script: scriptView(), scoring: scaledScoring(), present: null, board: null, cur: null, chart: null };
+  const r = R(), tv = timerView(); const out = { t: tv, cls: { name: S().className, topic: S().topic }, game: gamePub(gameView()), mode: { id: modeId(), name: MODES[modeId()].name, icon: MODES[modeId()].icon, short: MODES[modeId()].short }, stages: stagesView(), script: scriptView(), scoring: scaledScoring(), present: null, board: null, cur: null, chart: null };
   const st = curStep(), ph = phName();
   if (st) {
-    const q = qById(st.qid || (st.qids && st.qids[1])); out.cur = { stepId: st.id, stage: st.stage, kind: st.kind, ph, qn: st.kind === 'q' ? stageQs(1).findIndex(x => x.id === st.qid) + 1 : 0, qTotal: stageQs(1).length };
+    const q = qById(st.qid || (st.qids && st.qids[1])); out.cur = { stepId: st.id, stage: st.stage, kind: st.kind, ph, boss: st.boss || 0, qn: st.kind === 'q' ? qSteps().findIndex(x => x.id === st.id) + 1 : 0, qTotal: qSteps().length };
     if (st.kind === 'q' || st.kind === 'write' || st.kind === 'peer') { if (q) { out.cur.q = publicQ(q, 'projector'); canon(out.cur.q, q); const answered = Object.values(db.answers).filter(a => a.qid === q.id).length; out.cur.answered = st.kind === 'q' ? answered : null; if (ph === 'rev') { out.cur.reveal = revealQ(q); out.cur.dist = st.kind === 'q' ? qDist(q) : null; out.cur.fast = st.kind === 'q' ? fastest(q.id, 3) : null; } } }
+    else if (st.kind === 'fix') out.cur.fix = { answered: Object.keys(db.fixes).length, of: Object.keys(db.fixq).length, okN: ph === 'rev' ? Object.values(db.fixes).filter(x => x.ok && !x.free).length : null, need: Object.values(db.fixq).filter(x => !x.free).length };
     else { out.cur.teamQs = [1, 2, 3, 4].map(t => { const qq = qById(stepQid(st, t)); if (!qq) return null; const pq = publicQ(qq, 'projector'); canon(pq, qq); return { team: t, name: teamName(t), q: pq, locked: !!(db.tans[t + '|' + qq.id] || {}).locked, reveal: ph === 'rev' ? revealQ(qq) : null, ok: ph === 'rev' ? !!(db.tans[t + '|' + qq.id] || {}).ok : null }; }); }
     if (st.kind === 'peer' && ph === 'rev') out.cur.ratings = [1, 2, 3, 4].map(t => ({ team: t, name: teamName(t), rating: ratingTruth(t) }));
     if (st.kind === 'write' || st.kind === 'peer') out.cur.teamsDone = [1, 2, 3, 4].map(t => !!db.tans[t + '|' + st.qid]);
@@ -484,20 +582,34 @@ app.get('/api/roster', (req, res) => {
 });
 const stuAuth = (req, res, next) => { const t = req.get('x-token') || ''; const id = db.tokens[t]; const s = id && stu(id); if (!s) return ERR(res, 401, 'Нэвтрэх шаардлагатай.'); req.stu = s; next(); };
 app.get('/api/state', stuAuth, (req, res) => res.json({ ok: true, state: studentView(req.stu) }));
-function stuPhaseGuard(res, kinds, phs) { const r = R(), st = curStep(); if (r.phase === 'lobby') { ERR(res, 409, 'Сорилт хараахан эхлээгүй байна.'); return null; } if (r.phase !== 'live' || !st) { ERR(res, 409, 'Цаг дууссан.'); return null; }
+function stuPhaseGuard(res, kinds, phs, s) { const r = R(), st = curStep(); if (r.phase === 'lobby') { ERR(res, 409, 'Сорилт хараахан эхлээгүй байна.'); return null; } if (r.phase !== 'live' || !st) { ERR(res, 409, 'Цаг дууссан.'); return null; }
   if (!kinds.includes(st.kind) || !phs.includes(phName())) { ERR(res, 409, 'Цаг дууссан.'); return null; }
   if (r.paused) { ERR(res, 409, 'Сорилт түр зогссон байна.'); return null; } if (r.locked) { ERR(res, 409, 'Багш хариултыг түгжсэн байна.'); return null; }
-  if (now() > r.endsAt + GRACE_MS + 500) { ERR(res, 409, 'Цаг дууссан.'); return null; } return st; }
+  if (now() > r.endsAt + GRACE_MS + 500 + (s && r.hold && holdsOn(st).includes(s.id) ? HOLD_SEC * 1000 : 0)) { ERR(res, 409, 'Цаг дууссан.'); return null; } return st; }
 app.post('/api/answer', stuAuth, (req, res) => { // хувийн хариулт (1-р шат, 3-р шатны эхний үе)
   const s = req.stu, b = req.body || {}, r = R();
   const q = qById(clean(b.qid, 10)); if (!q) return ERR(res, 404, 'Асуулт олдсонгүй.');
+  { const c0 = curStep(); if (c0 && c0.kind === 'fix') { // алдаагаа засах
+    if (db.fixes[s.id]) return res.json({ ok: true, dup: true, msg: 'Та энэ асуултад аль хэдийн хариулсан байна.' });
+    if (!stuPhaseGuard(res, ['fix'], ['ind'], s)) return; const f = fixFor(s.id); if (!f || f.qid !== q.id) return ERR(res, 404, 'Энэ асуулт одоо нээлттэй биш байна.');
+    const fa = validateAnswer(q, b.answer); if (!fa) return ERR(res, 400, 'Хариултаа бүрэн бөглөнө үү.');
+    db.fixes[s.id] = { sid: s.id, qid: q.id, from: f.from, free: f.free, ans: fa, ok: gradeAnswer(q, fa).ok, t: now() }; feed(s.name + ' алдаагаа засаж байна', 'ans'); save(); pushSoon(); return res.json({ ok: true, msg: 'Хариулт бүртгэгдлээ.' }); } }
   const key = akey(s.id, q.id); if (db.answers[key]) return res.json({ ok: true, dup: true, msg: 'Та энэ асуултад аль хэдийн хариулсан байна.' });
-  const st = stuPhaseGuard(res, ['q', 'duel', 'final'], ['ind']); if (!st) return;
+  const st = stuPhaseGuard(res, ['q', 'duel', 'final'], ['ind'], s); if (!st) return;
   if (stepQid(st, s.team) !== q.id) return ERR(res, 404, 'Энэ асуулт одоо нээлттэй биш байна.');
   const ans = validateAnswer(q, b.answer); if (!ans || q.type === 'short') return ERR(res, 400, 'Хариултаа бүрэн бөглөнө үү.');
   const g = gradeAnswer(q, ans);
-  db.answers[key] = { sid: s.id, qid: q.id, t: now(), ms: Math.max(0, now() - (r.phStart || now())), ans, why: clean(b.why, 700), ok: g.ok, pts: g.pts, bonus: 0 };
+  db.answers[key] = { sid: s.id, qid: q.id, t: now(), ms: Math.max(0, now() - (r.phStart || now())), ans, why: clean(b.why, 700), conf: extras().conf && ['sure', 'unsure'].includes(b.conf) ? b.conf : null, ok: g.ok, pts: g.pts, bonus: 0 };
   feed(s.name + ' (' + teamName(s.team) + ') хариуллаа', 'ans'); save(); pushSoon(); res.json({ ok: true, msg: 'Хариулт бүртгэгдлээ.' });
+});
+app.post('/api/card', stuAuth, (req, res) => { // туслах карт: сорилд нэг удаа
+  const s = req.stu, type = clean((req.body || {}).type, 10), r = R(); if (!extras().card) return ERR(res, 409, 'Туслах карт энэ сорилд хаалттай.');
+  const st = stuPhaseGuard(res, ['q', 'duel', 'final'], ['ind'], s); if (!st) return; if (db.cards[s.id]) return ERR(res, 409, 'Та картаа аль хэдийн хэрэглэсэн байна.');
+  const qid = stepQid(st, s.team), q = qById(qid); if (!q) return ERR(res, 404, 'Асуулт олдсонгүй.'); if (db.answers[akey(s.id, qid)]) return ERR(res, 409, 'Та энэ асуултад хариулчихсан байна.');
+  if (type === 'half') { if (q.type !== 'mcq' || q.options.length < 4) return ERR(res, 409, 'Энэ асуултад «2 сонголт хасах» карт ажиллахгүй.'); const w = seededShuffle(q.options.length, s.id + qid).filter(i => i !== q.correct).slice(0, 2); db.cards[s.id] = { type, qid, stepId: st.id, hide: w, t: now() }; }
+  else if (type === 'time') { if (!r.hold && (r.holdN || 0) >= MAX_HOLDS) return ERR(res, 409, 'Нэмэлт хугацааны карт дууссан. «2 сонголт хасах»-ыг ашиглаарай.'); if (!r.hold) { r.hold = true; r.holdN = (r.holdN || 0) + 1; } db.cards[s.id] = { type, qid, stepId: st.id, t: now() }; }
+  else return ERR(res, 400, 'Буруу карт.');
+  feed('🃏 ' + s.name + (type === 'half' ? ' 2 сонголт хасав' : ' 20 секунд нэмэв'), 'ans'); save(); pushSoon(); res.json({ ok: true, msg: type === 'half' ? '2 буруу сонголт хасагдлаа.' : '20 секунд нэмэгдлээ.' });
 });
 app.post('/api/team/answer', stuAuth, (req, res) => { // багийн хариулт: 2-р шатны бичвэр, 3-р шатны эцсийн хариулт, 4-р шат
   const s = req.stu, b = req.body || {};
@@ -562,7 +674,7 @@ T.post('/control', (req, res) => {
   else if (a === 'lock') { r.locked = true; feed('🔒 Хариулт түгжигдлээ', 'sys'); } else if (a === 'unlock') { r.locked = false; feed('🔓 Түгжээ нээгдлээ', 'sys'); }
   else if (a === 'chatoff') { r.chatOff = true; feed('💬 Чат хаагдлаа', 'sys'); } else if (a === 'chaton') { r.chatOff = false; feed('💬 Чат нээгдлээ', 'sys'); }
   else if (a === 'end') { if (r.phase === 'lobby') return ERR(res, 409, 'Сорилт эхлээгүй байна.'); finish(); }
-  else if (a === 'reset') { backup('before-reset'); db.answers = {}; db.tans = {}; db.pvotes = {}; db.ratings = {}; db.chat = { 1: [], 2: [], 3: [], 4: [] }; db.adjust = {}; db.teamAdjust = {}; db.feed = []; db.present = { kind: null }; db.run = { phase: 'lobby', step: 0, ph: 0, endsAt: null, paused: false, pausedLeft: 0, locked: false, revealed: {}, finalMap: {}, script: [], startedAt: null, finishedAt: null }; feed('♻ Сорилт шинээр бэлэн боллоо', 'sys'); }
+  else if (a === 'reset') { backup('before-reset'); clearRunData(); db.chat = { 1: [], 2: [], 3: [], 4: [] }; db.adjust = {}; db.teamAdjust = {}; db.feed = []; db.present = { kind: null }; db.run = { phase: 'lobby', step: 0, ph: 0, endsAt: null, paused: false, pausedLeft: 0, locked: false, revealed: {}, finalMap: {}, script: [], startedAt: null, finishedAt: null }; feed('♻ Сорилт шинээр бэлэн боллоо', 'sys'); }
   else return ERR(res, 400, 'Үл мэдэгдэх үйлдэл.');
   save(); pushAll(); res.json({ ok: true });
 });
@@ -594,7 +706,7 @@ T.post('/student', (req, res) => { const b = req.body || {}; const name = clean(
   if (b.id) { const s = stu(clean(b.id, 20)); if (!s) return ERR(res, 404, 'Сурагч олдсонгүй.'); if (b.name !== undefined) { if (!name) return ERR(res, 400, 'Нэр хоосон байж болохгүй.'); s.name = name; } if (b.team !== undefined) { const t = +b.team; if (!isInt(t, 1, 4)) return ERR(res, 400, 'Баг 1..4.'); s.team = t; } if (b.pin !== undefined) s.pin = clean(b.pin, 12); }
   else { if (!name) return ERR(res, 400, 'Нэр оруулна уу.'); const c = teamCounts(); const t = c.indexOf(Math.min(...c)) + 1; db.students.push({ id: 's' + (Math.max(0, ...db.students.map(x => +x.id.slice(1) || 0)) + 1), name, team: isInt(+b.team, 1, 4) ? +b.team : t, pin: '' }); }
   save(); pushAll(); res.json({ ok: true }); });
-T.post('/student/delete', (req, res) => { const id = clean((req.body || {}).id, 20); const s = stu(id); if (!s) return ERR(res, 404, 'Сурагч олдсонгүй.'); db.students = db.students.filter(x => x.id !== id); Object.keys(db.answers).forEach(k => { if (db.answers[k].sid === id) delete db.answers[k]; }); delete db.adjust[id]; Object.keys(db.tokens).forEach(t => { if (db.tokens[t] === id) delete db.tokens[t]; }); save(); pushAll(); res.json({ ok: true }); });
+T.post('/student/delete', (req, res) => { const id = clean((req.body || {}).id, 20); const s = stu(id); if (!s) return ERR(res, 404, 'Сурагч олдсонгүй.'); db.students = db.students.filter(x => x.id !== id); Object.keys(db.answers).forEach(k => { if (db.answers[k].sid === id) delete db.answers[k]; }); ['fixq', 'fixes', 'cards'].forEach(k => delete db[k][id]); delete db.adjust[id]; Object.keys(db.tokens).forEach(t => { if (db.tokens[t] === id) delete db.tokens[t]; }); save(); pushAll(); res.json({ ok: true }); });
 T.post('/student/kick', (req, res) => { const id = clean((req.body || {}).id, 20); Object.keys(db.tokens).forEach(t => { if (db.tokens[t] === id) delete db.tokens[t]; }); (socketsOf[id] || new Set()).forEach(c => c.close()); save(); pushAll(); res.json({ ok: true }); });
 T.post('/teams/shuffle', (req, res) => { const sizes = [7, 7, 6, 6]; const n = db.students.length; const base = Math.floor(n / 4), extra = n % 4; const sz = n === 26 ? sizes : [0, 1, 2, 3].map(i => base + (i < extra ? 1 : 0)); const ids = db.students.map(s => s); for (let i = ids.length - 1; i > 0; i--) { const j = crypto.randomInt(i + 1); [ids[i], ids[j]] = [ids[j], ids[i]]; } let k = 0; sz.forEach((c, t) => { for (let i = 0; i < c && k < ids.length; i++) ids[k++].team = t + 1; }); feed('🔀 Багууд санамсаргүй дахин хуваарилагдлаа', 'sys'); save(); pushAll(); res.json({ ok: true }); });
 
@@ -639,6 +751,11 @@ T.post('/settings', (req, res) => { const b = req.body || {}; const s = S();
   if (b.pinEnabled !== undefined) s.pinEnabled = !!b.pinEnabled; if (b.autoAdvance !== undefined) s.autoAdvance = !!b.autoAdvance;
   if (b.scoreMode !== undefined) s.scoreMode = b.scoreMode === 'sum' ? 'sum' : 'avg';
   if (b.chatOn !== undefined) s.chatOn = !!b.chatOn;
+  if (b.mode !== undefined || b.extras !== undefined) {
+    if (R().phase === 'live') return ERR(res, 409, 'Сорилт явагдаж байна. Дуусгаад дараа нь горимоо солино уу.');
+    if (b.mode !== undefined) { if (!MODES[b.mode]) return ERR(res, 400, 'Буруу горим.'); if (R().phase === 'done') return ERR(res, 409, 'Эхлээд «Шинээр эхлүүлэх» дарна уу.'); if (b.mode !== s.mode) { s.modeTiming[s.mode] = s.timing; s.mode = b.mode; s.timing = clone(s.modeTiming[b.mode] || MODES[b.mode].timing); } }
+    if (b.extras && typeof b.extras === 'object') Object.keys(EXTRAS).forEach(k => { if (b.extras[k] !== undefined) s.extras[k] = !!b.extras[k]; });
+  }
   if (b.winBonus !== undefined) { const v = r2(+b.winBonus); if (!isFinite(v) || v < 0 || v > 5) return ERR(res, 400, '1-р байрны нэмэлт оноо 0..5 байна.'); s.winBonus = v; }
   if (b.grade && typeof b.grade === 'object') { const gi = r2(+b.grade.ind); if (!isFinite(gi) || gi <= 0 || gi > 100) return ERR(res, 400, 'Сурагчийн авах оноо 0-ээс их тоо байна.'); s.grade = { ind: gi, team: 0 }; }
   if (b.scoring && typeof b.scoring === 'object') { for (const k of Object.keys(s.scoring)) if (b.scoring[k] !== undefined) { const v = +b.scoring[k]; if (!isInt(v, 0, 100)) return ERR(res, 400, 'Оноо 0..100 байна.'); s.scoring[k] = v; } }
@@ -661,7 +778,7 @@ T.post('/topic', (req, res) => { const key = String((req.body || {}).key || '');
   if (s.stages[2]) { s.stages[2].name = def.stage3.name; s.stages[2].title = def.stage3.title; }
   db.questions = JSON.parse(JSON.stringify(def.questions));
   if (!keepStudents) db.students = [];
-  db.answers = {}; db.tans = {}; db.pvotes = {}; db.ratings = {}; db.chat = { 1: [], 2: [], 3: [], 4: [] }; db.adjust = {}; db.teamAdjust = {}; db.feed = []; db.present = { kind: null };
+  clearRunData(); db.chat = { 1: [], 2: [], 3: [], 4: [] }; db.adjust = {}; db.teamAdjust = {}; db.feed = []; db.present = { kind: null };
   if (!keepStudents) db.tokens = {};
   db.run = { phase: 'lobby', step: 0, ph: 0, endsAt: null, paused: false, pausedLeft: 0, locked: false, revealed: {}, finalMap: {}, script: [], startedAt: null, finishedAt: null };
   feed('📚 Сэдэв солигдлоо: ' + def.topic, 'sys'); save(true); pushAll(); res.json({ ok: true, topic: def.topic }); });
@@ -671,18 +788,18 @@ T.post('/password', (req, res) => { if (limited(req, 'pw', 10, 600000)) return E
   S().teacherSalt = rid(16); S().teacherHash = hashPw(n, S().teacherSalt); S().pwInitial = false; const keep = teacherSid(req.headers); Object.keys(db.tsess).forEach(k => { if (k !== keep) delete db.tsess[k]; });
   try { fs.unlinkSync(path.join(DATA_DIR, 'FIRST-PASSWORD.txt')); } catch (e) {} save(true); res.json({ ok: true }); });
 T.get('/backup.json', (req, res) => { res.set({ 'Content-Type': 'application/json; charset=utf-8', 'Content-Disposition': 'attachment; filename="biologybyamra-backup-' + new Date().toISOString().slice(0, 10) + '.json"' }); const copy = JSON.parse(JSON.stringify(db)); copy.tokens = {}; copy.tsess = {}; res.send(JSON.stringify(copy)); });
-T.post('/restore', (req, res) => { const d = req.body && req.body.data; if (!d || !d.settings || !Array.isArray(d.students) || !Array.isArray(d.questions) || !d.run || d.v !== 3) return ERR(res, 400, 'Нөөц файл буруу эсвэл хуучин хувилбарынх байна.'); backup('before-restore'); const keepPw = { h: S().teacherHash, s: S().teacherSalt, i: S().pwInitial }; const sess = db.tsess; db = d; db.settings.teacherHash = d.settings.teacherHash || keepPw.h; db.settings.teacherSalt = d.settings.teacherSalt || keepPw.s; db.settings.pwInitial = keepPw.i === undefined ? false : keepPw.i; db.tokens = {}; db.tsess = sess; ['answers', 'tans', 'pvotes', 'ratings', 'adjust', 'teamAdjust'].forEach(k => db[k] = db[k] || {}); db.chat = db.chat || {}; [1, 2, 3, 4].forEach(t => db.chat[t] = db.chat[t] || []); db.feed = db.feed || []; db.present = db.present || { kind: null }; db.run.revealed = db.run.revealed || {}; db.run.finalMap = db.run.finalMap || {}; db.run.script = db.run.script || []; save(true); pushAll(); res.json({ ok: true }); });
+T.post('/restore', (req, res) => { const d = req.body && req.body.data; if (!d || !d.settings || !Array.isArray(d.students) || !Array.isArray(d.questions) || !d.run || d.v !== 3) return ERR(res, 400, 'Нөөц файл буруу эсвэл хуучин хувилбарынх байна.'); backup('before-restore'); const keepPw = { h: S().teacherHash, s: S().teacherSalt, i: S().pwInitial }; const sess = db.tsess; db = d; db.settings.teacherHash = d.settings.teacherHash || keepPw.h; db.settings.teacherSalt = d.settings.teacherSalt || keepPw.s; db.settings.pwInitial = keepPw.i === undefined ? false : keepPw.i; db.tokens = {}; db.tsess = sess; ['answers', 'tans', 'pvotes', 'ratings', 'adjust', 'teamAdjust'].forEach(k => db[k] = db[k] || {}); db.chat = db.chat || {}; [1, 2, 3, 4].forEach(t => db.chat[t] = db.chat[t] || []); db.feed = db.feed || []; db.present = db.present || { kind: null }; db.run.revealed = db.run.revealed || {}; db.run.finalMap = db.run.finalMap || {}; db.run.script = db.run.script || []; ensureModes(); save(true); pushAll(); res.json({ ok: true }); });
 
 /* ----- teacher: export ----- */
 const csvCell = v => { v = String(v == null ? '' : v); return /[",\n\r;]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
 T.get('/export.csv', (req, res) => {
   const per = computeScores(false), sc = R().script && R().script.length ? R().script : buildScript(), rows = [];
-  const iq = []; sc.forEach(st => { if (st.kind === 'q') iq.push({ st, label: 'Ш1 ' + st.qid, qid: st.qid }); });
+  const iq = []; sc.forEach(st => { if (st.kind === 'q') iq.push({ st, label: 'Ш' + st.stage + ' ' + st.qid, qid: st.qid }); });
   const G = gradeCfg(), F = factors();
   const BM = bonusMap(teamStats(false));
-  rows.push(['Сурагч', 'Анги', 'Баг', 'Нийт оноо', 'Өөрийн оноо', '1-р байрны бонус', 'Авах оноо', 'Тохируулга', 'Зөв', 'Хариулсан', ...iq.map(x => x.label), 'Ш3 хувийн']);
+  rows.push(['Сурагч', 'Анги', 'Баг', 'Нийт оноо', 'Өөрийн оноо', '1-р байрны бонус', 'Авах оноо', 'Тохируулга', 'Зөв', 'Хариулсан', ...iq.map(x => x.label), 'Ш3 хувийн', 'Алдаа зассан', 'Итгэлтэй буруу', 'Карт']);
   db.students.slice().sort((a, b) => a.team - b.team || a.name.localeCompare(b.name, 'mn')).forEach(s => { const p = per[s.id]; const d = sc.find(x => x.kind === 'duel'); const da = d ? db.answers[akey(s.id, stepQid(d, s.team))] : null;
-    rows.push([s.nm || s.name, s.cls || '', teamName(s.team), r2(p.total5 + (BM[s.id] || 0)), p.total5, BM[s.id] || 0, G.ind, p.adj, p.correct, p.answers, ...iq.map(x => { const a = db.answers[akey(s.id, x.qid)]; return a ? r2(((a.pts || 0) + (a.bonus || 0)) * F.fI) : ''; }), da ? r2((da.pts || 0) * F.fI) : '']); });
+    rows.push([s.nm || s.name, s.cls || '', teamName(s.team), r2(p.total5 + (BM[s.id] || 0)), p.total5, BM[s.id] || 0, G.ind, p.adj, p.correct, p.answers, ...iq.map(x => { const a = db.answers[akey(s.id, x.qid)]; return a ? r2(((a.pts || 0) + (a.bonus || 0)) * F.fI) : ''; }), da ? r2((da.pts || 0) * F.fI) : '', r2(p.fix * F.fI), Object.values(db.answers).filter(a => a.sid === s.id && a.conf === 'sure' && a.ok === false).length, db.cards[s.id] ? (db.cards[s.id].type === 'half' ? '2 хассан' : '+20с') : '']); });
   rows.push([]); rows.push(['БАГИЙН ДҮН']); rows.push(['Байр', 'Баг', 'Гишүүд', 'Багийн оноо', 'Гишүүдийн дундаж', 'Гишүүдийн нийлбэр', 'Ш1', 'Ш2', 'Ш3', 'Ш4', 'Нарийвчлал %', 'Дундаж хариулах хугацаа (сек)']);
   teamStats(false).sort((a, b) => a.rank - b.rank).forEach(t => rows.push([t.rank, t.name, t.members, t.score, t.avg, t.sum, t.stages[1], t.stages[2], t.stages[3], t.stages[4], t.accuracy, t.avgSec]));
   rows.push([]); rows.push(['БАГИЙН ХАРИУЛТУУД']); rows.push(['Баг', 'Асуулт', 'Хариулт', 'Хэн', 'Үнэлгээ']);
@@ -716,7 +833,8 @@ function pushAll() {
   if (pushT) { clearTimeout(pushT); pushT = null; }
   if (rooms.teacher.size) { const v = teacherView(); rooms.teacher.forEach(c => c.send('tstate', v)); }
   if (rooms.projector.size) { const v = projectorView(); rooms.projector.forEach(c => c.send('pstate', v)); }
-  for (const id of Object.keys(socketsOf)) { const set = socketsOf[id]; if (!set.size) continue; const s = stu(id); if (!s) continue; const v = studentView(s); set.forEach(c => c.send('state', v)); }
+  const g = gameView();
+  for (const id of Object.keys(socketsOf)) { const set = socketsOf[id]; if (!set.size) continue; const s = stu(id); if (!s) continue; const v = studentView(s, g); set.forEach(c => c.send('state', v)); }
 }
 setInterval(() => { try { if (tick()) pushAll(); } catch (e) { console.error(e); } }, 400);
 setInterval(() => { try { pushAll(); } catch (e) {} }, 5000); // нэмэлт sync (цаг, online)
